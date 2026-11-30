@@ -190,6 +190,14 @@ test("hushavyr without Ollama: scans still work and AI commands say how to set u
   assert.equal(await readFile(join(dir, "books.js"), "utf8"), BOOKS);
 });
 
+test("hushavyr turn markers for the acceptance driver appear only with HUSHAVYR_PROTOCOL=1", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "hushavyr-repl-"));
+  const marked = await session(dir, "http://127.0.0.1:9", ["/help"], {HUSHAVYR_PROTOCOL: "1"});
+  assert.match(marked, /^@@hushavyr:ready$/m);
+  assert.match(marked, /\/review/);
+  assert.doesNotMatch(await session(dir, "http://127.0.0.1:9", ["/help"]), /@@hushavyr/);
+});
+
 test("hushavyr /update-db: auto on is saved, and missing scanners are reported instead of failing", async () => {
   const dir = await mkdtemp(join(tmpdir(), "hushavyr-repl-"));
   const output = await session(dir, "http://127.0.0.1:9", ["/update-db auto on", "/update-db"], {PATH: join(dir, "no-tools")});

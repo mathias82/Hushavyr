@@ -11,7 +11,8 @@ import {flowSeverity, flowTitle, taintFlows} from "./taint";
 export type SemgrepRunner = (args: string[], cwd: string, signal?: AbortSignal) => Promise<string>;
 export interface StaticResult { status: "ok" | "missing" | "failed"; findings: Finding[] }
 
-const EXT = /\.(java|kt|py|js|jsx|mjs|cjs|ts|tsx|go|rb|php|cs|rs)(?:$|[?#])/i;
+const EXT = /\.(java|kt|py|js|jsx|mjs|cjs|ts|tsx|go|rb|php|cs|rs|swift|mm?)(?:$|[?#])/i;
+const APPLE = /\.(?:swift|mm?)$/i;
 const SEVERITY: Record<string, string> = {ERROR: "high", WARNING: "medium", INFO: "low"};
 
 const defaultRunner: SemgrepRunner = (args, cwd, signal) => new Promise((resolve, reject) =>
@@ -104,7 +105,9 @@ export async function staticReview(source: ReviewInput, rulesPath: string,
     for (const {i, ext, file} of scannable) await writeFile(join(dir, "f" + i + "." + ext), file.text, "utf8");
     const stdout = await runner(["scan", "--config", rulesPath, "--json", "--metrics=off",
       "--disable-version-check", "--no-git-ignore", "--quiet", "."], dir, signal);
-    return {status: "ok", findings: dedupe([...semgrepToFindings(stdout, files), ...taintFindings(source)])};
+    // Semgrep has no Objective-C support and our rule pack no Swift rules: the local Apple rules cover them.
+    const apple = files.filter(f => APPLE.test(f.path));
+    return {status: "ok", findings: dedupe([...semgrepToFindings(stdout, files), ...taintFindings(source), ...(apple.length ? regexFindings(apple) : [])])};
   } catch (error) {
     const missing = (error as NodeJS.ErrnoException)?.code === "ENOENT";
     return {status: missing ? "missing" : "failed", findings: dedupe([...regexFindings(source), ...taintFindings(source)])};

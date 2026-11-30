@@ -79,7 +79,7 @@ export function completeCommand(line: string): string[] {
 export {chooseModel};
 
 const LANGUAGES: Record<string, string> = {java: "java", kt: "kotlin", py: "python", js: "javascript", jsx: "javascript", mjs: "javascript", cjs: "javascript",
-  ts: "typescript", tsx: "typescript", go: "go", rs: "rust", cs: "csharp", php: "php", rb: "ruby", c: "c", h: "c", cpp: "cpp", swift: "swift", scala: "scala",
+  ts: "typescript", tsx: "typescript", go: "go", rs: "rust", cs: "csharp", php: "php", rb: "ruby", c: "c", h: "c", cpp: "cpp", swift: "swift", m: "objectivec", mm: "objectivec", scala: "scala",
   sh: "shellscript", sql: "sql", yml: "yaml", yaml: "yaml", json: "json", xml: "xml", html: "html", vue: "vue"};
 export const languageOf = (path: string): string => LANGUAGES[/\.([^./\\]+)$/.exec(path)?.[1]?.toLowerCase() ?? ""] ?? "plaintext";
 

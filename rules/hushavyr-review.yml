@@ -167,6 +167,22 @@ rules:
     message: TLS certificate validation disabled - InsecureSkipVerify true accepts any certificate
     metadata: {fix: "Remove InsecureSkipVerify or configure RootCAs.", test: "Connect to a self-signed server and assert the handshake fails."}
     pattern: "tls.Config{..., InsecureSkipVerify: true, ...}"
+  - id: hushavyr.go-defer-in-loop
+    languages: [go]
+    severity: WARNING
+    message: Resource leak - defer inside a loop runs only when the function returns, so every iteration keeps its file or connection open until then
+    metadata: {fix: "Close the resource at the end of each iteration, or move the loop body into a function so defer runs per iteration.", test: "Process more files than the open-file limit and assert it succeeds."}
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              for ... { ... }
+          - pattern-inside: |
+              for ... := range $R { ... }
+      - pattern-not-inside: |
+          func(...) { ... }(...)
+      - pattern-not-inside: |
+          func(...) { ... }
+      - pattern: defer $X.Close()
   - id: hushavyr.java-insecure-trust-manager
     languages: [java]
     severity: ERROR

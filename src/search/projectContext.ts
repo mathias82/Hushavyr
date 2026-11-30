@@ -10,7 +10,7 @@ export const EMBED_MODEL = "nomic-embed-text";
 const MANIFESTS = ["package.json", "pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "go.mod", "pyproject.toml", "requirements.txt", "setup.py",
   "Cargo.toml", "composer.json", "Gemfile", "Dockerfile", "docker-compose.yml"];
 const LANGUAGE: Record<string, string> = {java: "Java", kt: "Kotlin", kts: "Kotlin", ts: "TypeScript", tsx: "TypeScript", js: "JavaScript", jsx: "JavaScript", mjs: "JavaScript",
-  cjs: "JavaScript", py: "Python", go: "Go", cs: "C#", php: "PHP", rb: "Ruby", rs: "Rust", swift: "Swift", scala: "Scala", groovy: "Groovy", c: "C", cc: "C++", cpp: "C++", h: "C/C++", hpp: "C++"};
+  cjs: "JavaScript", py: "Python", go: "Go", cs: "C#", php: "PHP", rb: "Ruby", rs: "Rust", swift: "Swift", m: "Objective-C", mm: "Objective-C++", scala: "Scala", groovy: "Groovy", c: "C", cc: "C++", cpp: "C++", h: "C/C++", hpp: "C++"};
 
 /** "describe the project", "what does this app do", "τι κάνει το project", "αρχιτεκτονική"… */
 export function isWholeProject(arg: string): boolean {

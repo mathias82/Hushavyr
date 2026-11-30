@@ -129,3 +129,10 @@ test("similarity forgives swapped letters", () => {
   assert.ok(similarity("calcualte", "calculate") >= 0.9);
   assert.ok(similarity("cart", "card") < 0.8);
 });
+test("Swift and Objective-C symbols: methods with their type, no calls, no bodiless declarations", () => {
+  const swift = "final class LoginService {\n    func login(user: String) async throws -> Token {\n        completionHandler(.useCredential, nil)\n        return t\n    }\n    init(api: Api) { self.api = api }\n}\nextension LoginService: URLSessionDelegate {\n    public func urlSession(_ s: URLSession) {\n        completionHandler(.useCredential, nil)\n    }\n}\nprotocol Api { func post() -> Token }";
+  const objc = "@interface LoginService ()\n- (void)save;\n@end\n@implementation LoginService\n- (void)loginWithUser:(NSString *)user {\n    [self.db execute:user];\n}\n+ (instancetype)shared\n{\n    return nil;\n}\n@end";
+  const names = (p: string, t: string): string[] => extractSymbols(p, t).filter(s => s.kind === "function").map(s => s.container + "." + s.name + "@" + s.line + "-" + s.endLine);
+  assert.deepEqual(names("A.swift", swift), ["LoginService.login@2-5", "LoginService.init@6-6", "LoginService.urlSession@9-11"]);
+  assert.deepEqual(names("A.m", objc), ["LoginService.loginWithUser@5-7", "LoginService.shared@8-11"]);
+});

@@ -31,11 +31,11 @@ export async function applyReviewFix(uriText: string, markedLine: number, messag
   const config = vscode.workspace.getConfiguration("aiPrivacyRouter");
   const client = configuredClient(config);
   const path = vscode.workspace.asRelativePath(doc.uri);
-  let change: {start: number; end: number; text: string} | undefined;
+  let change: {start: number; end: number; text: string} | undefined, cancelled = false;
   try {
     change = await vscode.window.withProgress({location: vscode.ProgressLocation.Notification, title: "Hushavyr: preparing fix locally", cancellable: true}, async (_p, token) => {
       const controller = new AbortController();
-      token.onCancellationRequested(() => controller.abort());
+      token.onCancellationRequested(() => { cancelled = true; controller.abort(); });
       await client.ensureInstalled(controller.signal);
       const replacement = parseReplacement(await client.generate(fixPrompt(path, doc.languageId, original, window.start + 1, parsed.title, parsed.fix),
         {schema: replacementSchema, signal: controller.signal}));
@@ -50,7 +50,10 @@ export async function applyReviewFix(uriText: string, markedLine: number, messag
       return text ? {...method, text} : undefined;
     });
   } catch {
-    void vscode.window.showErrorMessage("Hushavyr: local fix failed or was cancelled. Run Hushavyr: Setup if Ollama is not running. No cloud fallback.");
+    if (cancelled) return;
+    void vscode.window.showErrorMessage(await client.isRunning().catch(() => false)
+      ? "Hushavyr: the local model did not finish within aiPrivacyRouter.timeoutSeconds. Apply the suggestion manually: " + parsed.fix
+      : "Hushavyr: Ollama is not running. Run Hushavyr: Setup. No cloud fallback.");
     return;
   }
   if (!change) {
@@ -132,16 +135,19 @@ export async function applyDependencyFix(uriText: string, message: string): Prom
   }
   const client = configuredClient(vscode.workspace.getConfiguration("aiPrivacyRouter"));
   const path = vscode.workspace.asRelativePath(doc.uri, false);
-  let updated: string | undefined;
+  let updated: string | undefined, cancelled = false;
   try {
     updated = await vscode.window.withProgress({location: vscode.ProgressLocation.Notification, title: "Hushavyr: preparing dependency fix locally", cancellable: true}, async (_p, token) => {
       const controller = new AbortController();
-      token.onCancellationRequested(() => controller.abort());
+      token.onCancellationRequested(() => { cancelled = true; controller.abort(); });
       await client.ensureInstalled(controller.signal);
       return parseEdit(await client.generate(editPrompt(path, doc.languageId, original, dependencyEditInstruction(finding, plan)), {schema: editSchema, signal: controller.signal}), original);
     });
   } catch {
-    void vscode.window.showErrorMessage("Hushavyr: local fix failed or was cancelled. Run Hushavyr: Setup if Ollama is not running. No cloud fallback.");
+    if (cancelled) return;
+    void vscode.window.showErrorMessage(await client.isRunning().catch(() => false)
+      ? "Hushavyr: the local model did not finish within aiPrivacyRouter.timeoutSeconds (" + path + " is large). Do it manually: " + plan.advice.replace(/`/g, "")
+      : "Hushavyr: Ollama is not running. Run Hushavyr: Setup. No cloud fallback.");
     return;
   }
   if (!updated || !acceptManifestEdit(plan.manifest, original, updated, finding)) {

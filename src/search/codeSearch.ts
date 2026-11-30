@@ -11,7 +11,7 @@ export interface SearchHit extends CodeSymbol { score: number; via: "name" | "wo
 export interface SearchModel { generate(prompt: string, options: {schema?: object; signal?: AbortSignal; maxTokens?: number}): Promise<string> }
 export interface Embedder { embed(texts: string[], signal?: AbortSignal): Promise<number[][]> }
 
-const SOURCE = /\.(?:java|kt|kts|scala|groovy|[cm]?[jt]sx?|py|go|cs|php|rb|rs|swift|c|cc|cpp|h|hpp)$/i;
+const SOURCE = /\.(?:java|kt|kts|scala|groovy|[cm]?[jt]sx?|py|go|cs|php|rb|rs|swift|mm?|c|cc|cpp|h|hpp)$/i;
 const SKIP = new Set([".git", "node_modules", "target", "build", "dist", "out", "coverage", ".venv", "venv", "env", "__pycache__", ".next", ".idea",
   ".vscode", "vendor", "bin", "obj", ".gradle", ".mvn", ".hushavyr", ".tox", ".pytest_cache", "Pods", "DerivedData"]);
 export const MAX_SEARCH_FILE_BYTES = 400_000;
@@ -71,6 +71,10 @@ const GO_FUNC = /^func\s+(?:\(\s*\w*\s*\*?\s*([A-Za-z_]\w*)[^)]*\)\s*)?([A-Za-z_
 const PY_DEF = /^(\s*)(?:async\s+)?(def|class)\s+([A-Za-z_]\w*)/;
 const JS_FUNC = /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*[(<]/;
 const JS_ARROW = /^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*(?::[^=]+)?=>|[A-Za-z_$][\w$]*\s*=>)/;
+const SWIFT_FUNC = /^\s*(?:@\w+(?:\([^)]*\))?\s+)*(?:(?:public|private|fileprivate|internal|open|final|static|class|override|mutating|nonmutating|convenience|required|nonisolated|dynamic|lazy)\s+)*(?:func\s+([A-Za-z_]\w*)|(init|deinit|subscript)\b)/;
+const SWIFT_TYPE = /^\s*(?:@\w+(?:\([^)]*\))?\s+)*(?:(?:public|private|fileprivate|internal|open|final|indirect)\s+)*(?:class|struct|enum|protocol|actor|extension)\s+([A-Za-z_]\w*)/;
+const OBJC_TYPE = /^\s*@(?:implementation|interface|protocol)\s+([A-Za-z_]\w*)/;
+const OBJC_METHOD = /^\s*[-+]\s*\([^)]*\)\s*([A-Za-z_]\w*)/;
 const KOTLIN_FUN = /^\s*(?:(?:public|private|protected|internal|override|open|suspend|inline|operator|abstract)\s+)*fun\s+(?:<[^>]+>\s*)?(?:[\w.]+\.)?([A-Za-z_]\w*)\s*\(/;
 // A method or constructor: optional modifiers/annotations/return type, a name, then "(" (Java, C#, TS/JS class members, PHP, C-like).
 const METHOD = /^\s*(?:@\w+(?:\([^)]*\))?\s+)*(?:(?:public|private|protected|internal|static|final|abstract|synchronized|async|virtual|override|sealed|native|default|extern|unsafe|new|readonly|get|set|function)\s+)*(?:[\w$<>\[\],.?:*&\s]+?\s+)?([A-Za-z_$][\w$]*)\s*(?:<[^>()]*>)?\s*\(/;
@@ -124,7 +128,7 @@ function indentEnd(lines: string[], line: number, indent: number): number {
 export function extractSymbols(path: string, text: string): CodeSymbol[] {
   const lines = text.split(/\r?\n/);
   const found: CodeSymbol[] = [];
-  const python = /\.py$/i.test(path), go = /\.go$/i.test(path), kotlin = /\.kts?$/i.test(path);
+  const python = /\.py$/i.test(path), go = /\.go$/i.test(path), kotlin = /\.kts?$/i.test(path), swift = /\.swift$/i.test(path), objc = /\.mm?$/i.test(path);
   let inBlock = false;
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i];
@@ -146,6 +150,21 @@ export function extractSymbols(path: string, text: string): CodeSymbol[] {
       m = GO_FUNC.exec(raw);
       if (m) add(m[2], "function", braceEnd(lines, i + 1), m[1] ?? "");
       continue;
+    }
+    if (swift) {
+      let m = SWIFT_FUNC.exec(raw);
+      // Protocol requirements have no body.
+      if (m) { const {end, body} = braceBlock(lines, i + 1); if (body) add(m[1] ?? m[2], "function", end); continue; }
+      m = SWIFT_TYPE.exec(raw);
+      if (m) add(m[1], "class", braceEnd(lines, i + 1));
+      continue;
+    }
+    if (objc) {
+      let m = OBJC_TYPE.exec(raw);
+      if (m) { let end = i + 1; while (end < lines.length && !/^\s*@end\b/.test(lines[end - 1])) end++; add(m[1], "class", end); continue; }
+      m = OBJC_METHOD.exec(raw);
+      // "- (void)save;" in @interface is only a declaration.
+      if (m) { const {end, body} = braceBlock(lines, i + 1); if (body) add(m[1], "function", end); continue; }
     }
     let m = CLASS_DECL.exec(raw);
     if (m) { add(m[1], "class", braceEnd(lines, i + 1)); continue; }

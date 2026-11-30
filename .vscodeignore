@@ -32,3 +32,8 @@ e2e/**
 
 # README demo media (linked by absolute URL)
 docs/media/**
+
+# Release acceptance (scripts/acceptance.mjs) and the publish gate
+acceptance/**
+**/scripts/acceptance*.mjs
+**/scripts/publish.mjs

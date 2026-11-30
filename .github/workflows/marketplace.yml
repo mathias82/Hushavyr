@@ -33,6 +33,9 @@ jobs:
         with:
           node-version: '22'
           cache: npm
+      - name: Acceptance gate (npm run acceptance must have passed for these exact sources)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish == true }}
+        run: node scripts/acceptance-hash.mjs --check
       - name: Verify extension identity
         run: |
           node - <<'NODE'

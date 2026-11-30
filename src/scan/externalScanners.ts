@@ -34,6 +34,26 @@ export function parseScannerOutput(tool:Scanner,output:string,root:string,max=50
  }
  return findings;
 }
+// Gitleaks' generic-api-key fires on any long random-looking value next to "key". A UUID (optionally with a short
+// prefix such as id_) under a name that does not say secret/token/password is an identifier, not a credential.
+const ID_VALUE=/^(?:[A-Za-z]{1,12}[_-])?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SECRET_NAME=/secret|token|passw|pwd|api[_-]?key|auth|credential|private|signing/i;
+export async function dropIdentifierLeaks(root:string,findings:ScannerFinding[]):Promise<ScannerFinding[]>{
+ const files=new Map<string,string[]>();
+ const lineOf=async(path:string,line:number):Promise<string>=>{
+  if(!files.has(path)){let text="";try{text=await readFile(join(root,path),"utf8")}catch{}files.set(path,text.split(/\r?\n/))}
+  return files.get(path)![line-1]??"";
+ };
+ const keep:ScannerFinding[]=[];
+ for(const f of findings){
+  if(f.tool==="gitleaks"&&f.rule==="generic-api-key"&&!f.commit){
+   const m=/["']?([\w.-]+)["']?\s*[:=]\s*["']?([^"'\s,;]+)/.exec(await lineOf(f.path,f.line));
+   if(m&&ID_VALUE.test(m[2])&&!SECRET_NAME.test(m[1]))continue;
+  }
+  keep.push(f);
+ }
+ return keep;
+}
 /** `large` is for whole-repo CLI runs: longer timeout, bigger output, more findings. `history`: Gitleaks scans every git commit, not just the files. */
 export async function runScanner(tool:Scanner,root:string,semgrepRules:string,signal?:AbortSignal,large=false,history=false):Promise<ScannerResult>{
  if(tool==="semgrep"){try{await access(semgrepRules)}catch{return {tool,status:"failed",findings:[],reason:"rules-missing"}}}
@@ -56,6 +76,7 @@ export async function runScanner(tool:Scanner,root:string,semgrepRules:string,si
   let parsed:unknown;try{parsed=JSON.parse(stdout)}catch{return {tool,status:"failed",findings:[]}}
   if(tool==="semgrep"&&(!parsed||!Array.isArray((parsed as {results?:unknown[]}).results)))return {tool,status:"failed",findings:[]};
   if(tool==="gitleaks"&&!Array.isArray(parsed))return {tool,status:"failed",findings:[]};
-  return {tool,status:"ok",findings:parseScannerOutput(tool,stdout,root,large?5000:500)};
+  const findings=parseScannerOutput(tool,stdout,root,large?5000:500);
+  return {tool,status:"ok",findings:tool==="gitleaks"?await dropIdentifierLeaks(root,findings):findings};
  }finally{await rm(temp,{recursive:true,force:true})}
 }

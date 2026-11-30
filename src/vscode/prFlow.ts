@@ -63,7 +63,8 @@ export async function openPullRequest(title: string, body: string, say: (text: s
   }
   for (;;) {
     say("**Commit:** `" + text.commit.replace(/`/g, "'") + "`\n\n**Title:** " + text.title.replace(/[*_`]/g, "") + (text.body ? "\n\n" + text.body.replace(/```/g, "ˋˋˋ") : "") + "\n\n");
-    const answer = await vscode.window.showWarningMessage("Commit all " + plan.files.length + " changed files, push to origin and open a pull request?", {modal: true,
+    const answer = await vscode.window.showWarningMessage(plan.committed ? "Push the commits not on " + plan.base + " (" + plan.files.length + " files) and open a pull request?"
+      : "Commit all " + plan.files.length + " changed files, push to origin and open a pull request?", {modal: true,
       detail: "Commit: " + text.commit + "\nTitle: " + text.title + "\nFiles: " + plan.files.slice(0, 10).join(", ") + (plan.files.length > 10 ? " …" : "") +
         "\nThe code goes to your own git remote (" + plan.remote.replace(/\/\/[^@/]+@/, "//") + "), not to an AI service." + (plan.first ? "\nNo commits yet: an empty \"Initial commit\" is pushed to " + plan.current + " first, as the base branch." : "")}, "Create pull request", "Edit text");
     if (answer === "Edit text") {

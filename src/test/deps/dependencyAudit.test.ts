@@ -260,3 +260,39 @@ test("a transitive CVE points at the direct dependency that brings it in", () =>
   assert.equal(findDependencyLine(pom, group.pkg, group.installed, group.via?.["admin-service/pom.xml"]), 5);
   assert.equal(findDependencyLine("<project/>", group.pkg, group.installed, group.via?.["admin-service/pom.xml"]), 1);
 });
+
+test("Maven transitive CVE is pinned in <dependencyManagement> without the model: new block, existing block, managed version bumped", async () => {
+  const {pinInDependencyManagement, planDependencyFix} = await import("../../deps/dependencyAudit");
+  const deps = "  <dependencies>\n    <dependency>\n      <groupId>x</groupId>\n      <artifactId>web</artifactId>\n    </dependency>\n  </dependencies>\n";
+  const pom = "<project>\n" + deps + "</project>\n";
+  const finding = {id: "CVE-2026-22740", pkg: "org.springframework:spring-webflux", installed: "6.1.13", fixed: "7.0.7, 6.2.18"};
+  const plan = planDependencyFix("pom.xml", finding, pom, "pom.xml")!;
+  assert.equal(plan.updated, "<project>\n" + deps + "  <dependencyManagement>\n    <dependencies>\n      <dependency>\n        <groupId>org.springframework</groupId>\n" +
+    "        <artifactId>spring-webflux</artifactId>\n        <version>6.2.18</version>\n      </dependency>\n    </dependencies>\n  </dependencyManagement>\n</project>\n");
+  const managed = "<project>\n  <dependencyManagement>\n    <dependencies>\n      <dependency>\n        <groupId>a</groupId>\n        <artifactId>bom</artifactId>\n      </dependency>\n    </dependencies>\n  </dependencyManagement>\n</project>\n";
+  const added = pinInDependencyManagement(managed, "org.springframework", "spring-webflux", "6.2.18")!;
+  assert.match(added, /<artifactId>bom<\/artifactId>\n      <\/dependency>\n      <dependency>\n        <groupId>org\.springframework<\/groupId>[\s\S]*<version>6\.2\.18<\/version>\n      <\/dependency>\n    <\/dependencies>\n  <\/dependencyManagement>/);
+  const old = managed.replace("<groupId>a</groupId>\n        <artifactId>bom</artifactId>", "<groupId>org.springframework</groupId>\n        <artifactId>spring-webflux</artifactId>\n        <version>6.1.13</version>");
+  assert.equal(pinInDependencyManagement(old, "org.springframework", "spring-webflux", "6.2.18"), old.replace("6.1.13", "6.2.18"));
+  assert.equal(pinInDependencyManagement(old.replace("6.1.13", "${webflux.version}"), "org.springframework", "spring-webflux", "6.2.18"), undefined, "a property version is left to the model");
+});
+import {bumpSwiftRequirement, planDependencyFix, isDirectDependency, manifestFor} from "../../deps/dependencyAudit";
+test("Swift packages: URL lookup, Package.swift and Xcode bumps, transitive stays manual", () => {
+  const pkg = "github.com/apple/swift-nio";
+  const swift = '.package(url: "https://github.com/vapor/vapor.git", from: "4.0.0"),\n.package(\n    url: "https://github.com/apple/swift-nio.git",\n    from: "2.0.0"\n),';
+  assert.equal(findDependencyLine('"location" : "https://github.com/apple/swift-nio.git",', pkg, "2.0.0"), 1);
+  assert.ok(isDirectDependency(swift, pkg));
+  assert.ok(!isDirectDependency(swift, "github.com/apple/swift-log"));
+  assert.match(bumpSwiftRequirement(swift, pkg, "2.13.1")!, /from: "2\.13\.1"/);
+  assert.match(bumpSwiftRequirement(swift, pkg, "2.13.1")!, /vapor\.git", from: "4\.0\.0"/);
+  assert.equal(bumpSwiftRequirement('.package(url: "https://github.com/apple/swift-nio.git", branch: "main"),', pkg, "2.13.1"), undefined);
+  const pbx = 'repositoryURL = "https://github.com/apple/swift-nio.git";\nrequirement = {\n kind = upToNextMajorVersion;\n minimumVersion = 2.0.0;\n};';
+  assert.match(bumpSwiftRequirement(pbx, pkg, "2.13.1")!, /minimumVersion = 2\.13\.1;/);
+  assert.equal(manifestFor("/p/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"), "/p/App.xcodeproj/project.pbxproj");
+  assert.equal(manifestFor("/p/Package.resolved"), "/p/Package.swift");
+  const finding = {id: "CVE-1", pkg, installed: "2.0.0", fixed: "2.13.1"};
+  const plan = planDependencyFix("/p/Package.resolved", finding, swift, "/p/Package.swift")!;
+  assert.equal(plan.then, "swift package update swift-nio");
+  const transitive = planDependencyFix("/p/Package.resolved", {...finding, pkg: "github.com/apple/swift-log"}, swift, "/p/Package.swift")!;
+  assert.ok(transitive.manual && /swift package update swift-log/.test(transitive.advice));
+});

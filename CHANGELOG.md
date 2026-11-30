@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+- **Maven transitive CVE fix is instant:** the fix pins the safe version in `<dependencyManagement>` directly (or bumps the version already managed there) instead of asking the local model to rewrite the whole pom.xml, which timed out on large poms. Same in the terminal `/fix`.
+- **Clearer error when a dependency fix does not finish:** a timeout now says so and shows the manual step, instead of "Run Setup if Ollama is not running"; cancelling shows nothing.
+- **iOS projects (Swift, Objective-C):** `/security`, `/secrets` and `/review` cover `.swift`, `.m`, `.mm` and `.plist` files, including disabled TLS trust checks and SQL built with string formatting. `/dependencies` checks Swift packages from `Package.resolved`, including the one inside an Xcode project. The fix raises the requirement in `Package.swift` or `project.pbxproj`. `Podfile.lock` packages are listed and the note says there is no public vulnerability database for CocoaPods.
+- **Fewer false positives:** a FindSecBugs XXE hit is dropped when the XML factory is hardened (DTDs off) in that file, or everywhere in the project that creates it. A gitleaks `generic-api-key` hit on a UUID identifier under a name that does not say secret, token or password is dropped too.
+- **`/pr` after `/commit`:** with nothing left uncommitted, `/pr` now offers to push the commits that are not on the base branch and open a pull request, instead of saying "no changes". The base falls back to the first default branch on `origin` when `origin/HEAD` is not set.
+- **VS Code Chat fixes:** `/test` no longer waits for a folder pick in a single-folder workspace, and says so when there is no test setup or you cancel. `/dismiss N <reason>` uses the reason without asking again and says whether the finding is hidden. `/prove` explains that it needs a trusted profile with `chat.disableAIFeatures` on.
+- **`/edit` asks once more when nothing changed:** if the local model returns the code unchanged (while saying it made the change), Hushavyr asks it again once, in the terminal and in VS Code Chat. `/improve` is not retried.
+- **Go: `defer` inside a loop:** `/review` and `/security` flag `defer` in a `for` loop (for example `defer f.Close()`), which keeps every file or lock open until the function returns.
+- **Release acceptance (maintainers):** `npm run acceptance` runs every slash command in the terminal and in VS Code Chat, for every language, with the real local model, and on real projects without changing them. Publishing is refused unless it passed for the exact sources. Results are saved per part, so the run can be split (`--next`).
+
 ## 1.0.28
 - **Terminal: `/explain` of the whole project or a folder:** `/explain`, `/explain .`, `/explain the project` and `/explain <folder>` explain it from the README, build files, folders and main types, instead of failing with "Nothing matches".
 - **Find a file by name, typos included (terminal and VS Code Chat):** `/explain verify-context.sh` finds `scripts/verify-context.sh` without the folder. A typo (`/explain verfy-context`) asks "Did you mean scripts/verify-context.sh?" first; several matches show a list. Works for `/review`, `/edit` and `/improve` too. In VS Code Chat, `/explain the project` gives a local project overview.

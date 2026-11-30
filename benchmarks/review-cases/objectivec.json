@@ -1,0 +1,77 @@
+[
+  {
+    "id": "objc-format-sql-bug",
+    "heldOut": false,
+    "sources": [
+      {
+        "path": "UserDAO.m",
+        "text": "#import \"UserDAO.h\"\n\n@implementation UserDAO\n\n- (FMResultSet *)usersNamed:(NSString *)name {\n    NSString *sql = [NSString stringWithFormat:@\"SELECT * FROM users WHERE name = '%@'\", name];\n    return [self.db executeQuery:sql];\n}\n\n@end"
+      }
+    ],
+    "expected": {
+      "path": "UserDAO.m",
+      "line": 6,
+      "mechanism": "SQL|inject|format|bind|parameter"
+    }
+  },
+  {
+    "id": "objc-format-sql-clean",
+    "heldOut": false,
+    "sources": [
+      {
+        "path": "UserDAO.m",
+        "text": "#import \"UserDAO.h\"\n\n@implementation UserDAO\n\n- (FMResultSet *)usersNamed:(NSString *)name {\n    return [self.db executeQuery:@\"SELECT * FROM users WHERE name = ?\", name];\n}\n\n@end"
+      }
+    ]
+  },
+  {
+    "id": "objc-nil-dictionary-insert-bug",
+    "heldOut": false,
+    "sources": [
+      {
+        "path": "Profile.m",
+        "text": "#import \"Profile.h\"\n\n@implementation Profile\n\n// nickname is optional and may be nil.\n- (NSDictionary *)json {\n    return @{@\"id\": @(self.identifier), @\"nickname\": self.nickname};\n}\n\n@end"
+      }
+    ],
+    "expected": {
+      "path": "Profile.m",
+      "line": 7,
+      "mechanism": "nil|crash|NSInvalidArgumentException|NSNull|literal"
+    }
+  },
+  {
+    "id": "objc-nil-dictionary-insert-clean",
+    "heldOut": false,
+    "sources": [
+      {
+        "path": "Profile.m",
+        "text": "#import \"Profile.h\"\n\n@implementation Profile\n\n// nickname is optional and may be nil.\n- (NSDictionary *)json {\n    return @{@\"id\": @(self.identifier), @\"nickname\": self.nickname ?: [NSNull null]};\n}\n\n@end"
+      }
+    ]
+  },
+  {
+    "id": "objc-des-ecb-bug",
+    "heldOut": false,
+    "sources": [
+      {
+        "path": "Crypto.m",
+        "text": "#import <CommonCrypto/CommonCryptor.h>\n#import \"Crypto.h\"\n\n@implementation Crypto\n\n- (NSData *)encrypt:(NSData *)plain key:(NSData *)key {\n    NSMutableData *out = [NSMutableData dataWithLength:plain.length + kCCBlockSizeDES];\n    size_t moved = 0;\n    CCCrypt(kCCEncrypt, kCCAlgorithmDES, kCCOptionPKCS7Padding | kCCOptionECBMode,\n            key.bytes, kCCKeySizeDES, NULL, plain.bytes, plain.length, out.mutableBytes, out.length, &moved);\n    out.length = moved;\n    return out;\n}\n\n@end"
+      }
+    ],
+    "expected": {
+      "path": "Crypto.m",
+      "line": 9,
+      "mechanism": "DES|ECB|weak|broken|cipher"
+    }
+  },
+  {
+    "id": "objc-des-ecb-clean",
+    "heldOut": false,
+    "sources": [
+      {
+        "path": "Crypto.m",
+        "text": "#import <CommonCrypto/CommonCryptor.h>\n#import <Security/Security.h>\n#import \"Crypto.h\"\n\n@implementation Crypto\n\n- (NSData *)encrypt:(NSData *)plain key:(NSData *)key {\n    NSMutableData *iv = [NSMutableData dataWithLength:kCCBlockSizeAES128];\n    if (SecRandomCopyBytes(kSecRandomDefault, iv.length, iv.mutableBytes) != errSecSuccess) return nil;\n    NSMutableData *out = [NSMutableData dataWithLength:plain.length + kCCBlockSizeAES128];\n    size_t moved = 0;\n    CCCrypt(kCCEncrypt, kCCAlgorithmAES, kCCOptionPKCS7Padding,\n            key.bytes, kCCKeySizeAES256, iv.bytes, plain.bytes, plain.length, out.mutableBytes, out.length, &moved);\n    out.length = moved;\n    NSMutableData *result = [iv mutableCopy];\n    [result appendData:out];\n    return result;\n}\n\n@end"
+      }
+    ]
+  }
+]

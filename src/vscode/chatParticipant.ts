@@ -40,7 +40,7 @@ import {describeHit, SearchHit} from "../search/codeSearch";
 import {looksLikeCodeQuestion, isWholeProject} from "../search/projectContext";
 
 const reviewCache = new ResultCache<ReviewResult>();
-const CODE_GLOB = "**/*.{java,kt,py,js,jsx,mjs,cjs,ts,tsx,go,cs,rb,php}";
+const CODE_GLOB = "**/*.{java,kt,py,js,jsx,mjs,cjs,ts,tsx,go,cs,rb,php,swift,m,mm}";
 const EXCLUDES = "**/{.git,node_modules,target,build,dist,out,coverage,.venv,venv,.next,vendor}/**";
 
 /** Same-language project files for call context; bounded in count and size, local reads only. */
@@ -177,11 +177,17 @@ export function registerChatParticipant(context: vscode.ExtensionContext, review
     if (numbered && !target) { stream.markdown("No finding " + numbered + ". Run `/review` (or a scan) first, then use a number from that report (`/findings` lists them)."); return; }
     if (request.command === "dismiss") {
       if (!target) { await vscode.commands.executeCommand(FIX_FINDING); return; }
-      await vscode.commands.executeCommand("aiPrivacyRouter.dismissFinding", target.uri, target.line - 1, target.message);
+      const hidden = await vscode.commands.executeCommand<boolean>("aiPrivacyRouter.dismissFinding", target.uri, target.line - 1, target.message, request.prompt.replace(/^\s*\d+\s*/, ""));
+      stream.markdown(hidden ? "Finding " + numbered + " is hidden from future reviews and scans. Commit `.hushavyr/dismissed.json` to share it with the team."
+        : "Cancelled. Finding " + numbered + " was not dismissed.");
       return;
     }
     if (request.command === "prove") {
       if (!target) { stream.markdown("Use `/prove N` with a finding number from the last report (`/findings` lists them)."); return; }
+      if (!vscode.workspace.isTrusted || vscode.workspace.getConfiguration("chat").get<boolean>("disableAIFeatures", false) !== true) {
+        stream.markdown("`/prove` runs only in a trusted local-only profile: turn on `chat.disableAIFeatures` (Settings) so Copilot cannot be used, then run `/prove " + numbered + "` again. Nothing ran.");
+        return;
+      }
       await vscode.commands.executeCommand("aiPrivacyRouter.verifyLocalFix", {file: target.uri, message: target.message});
       return;
     }
@@ -208,7 +214,7 @@ export function registerChatParticipant(context: vscode.ExtensionContext, review
     }
     if (request.command === "auto") stream.markdown("Attached context stays local; Copilot is not considered for this request.\n\n");
     if (request.command === "test") {
-      const receipt = await runWorkspaceTests(token);
+      const receipt = await runWorkspaceTests(token, text => stream.markdown(text));
       if (receipt && !token.isCancellationRequested) stream.markdown(formatTestReceipt(receipt));
       return;
     }
@@ -253,6 +259,7 @@ export function registerChatParticipant(context: vscode.ExtensionContext, review
       }
       if (improving) {
         target.instruction = improveInstruction(request.prompt);
+        target.improve = true;
         target.title = "Improve " + target.path.split("/").pop();
       }
       await runEdit(target, stream, token);

@@ -3,7 +3,7 @@ import {strict as assert} from "node:assert";
 import {mkdtemp, writeFile, rm, mkdir, chmod} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {parseBandit, parseGosec, parseSpotBugs, sourceResolver, findClassDirs, runCodeScanner, parseOsv, mergeOsv, runOsvScanner, hasOsvDatabase, osvDatabaseDirs} from "../../scan/codeScanners";
+import {parseBandit, parseGosec, parseSpotBugs, sourceResolver, findClassDirs, runCodeScanner, parseOsv, mergeOsv, runOsvScanner, hasOsvDatabase, osvDatabaseDirs, dropHardenedXxe, CodeFinding} from "../../scan/codeScanners";
 import {DependencyVulnerability} from "../../deps/dependencyAudit";
 import {scanFolder} from "../../cli";
 
@@ -156,4 +156,19 @@ test("CLI adds Bandit findings with a prefixed rule id, once per line next to bu
     const line4 = results.filter(r => r.path === "app.py" && r.line === 4);
     assert.equal(line4.length, 1);
   } finally { process.env.PATH = path; await rm(root, {recursive: true, force: true}); await rm(bin, {recursive: true, force: true}); }
+});
+
+test("XXE hits are dropped when every project factory rejects DTDs, kept when one does not", async () => {
+  const root = await mkdtemp(join(tmpdir(), "hush-xxe-"));
+  try {
+    const src = join(root, "src", "main", "java");
+    await mkdir(src, {recursive: true});
+    await writeFile(join(src, "XmlConfig.java"), "class XmlConfig { static DocumentBuilderFactory f() throws Exception {\n var x = DocumentBuilderFactory.newInstance();\n x.setFeature(\"http://apache.org/xml/features/disallow-doctype-decl\", true);\n return x; } }\n");
+    await writeFile(join(src, "Service.java"), "class Service { private final DocumentBuilderFactory documentBuilderFactory;\n void p(String s) throws Exception { documentBuilderFactory.newDocumentBuilder().parse(s); } }\n");
+    const hit = (path: string): CodeFinding => ({tool: "findsecbugs", rule: "findsecbugs-XXE_DOCUMENT", severity: "MEDIUM", path, line: 2, message: "XXE", cwe: 611});
+    const other: CodeFinding = {...hit("src/main/java/Service.java"), rule: "findsecbugs-SQL_INJECTION_JDBC", cwe: 89};
+    assert.deepEqual(await dropHardenedXxe(root, [hit("src/main/java/Service.java"), other]), [other]);
+    await writeFile(join(src, "Raw.java"), "class Raw { void p(String s) throws Exception { DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(s); } }\n");
+    assert.equal((await dropHardenedXxe(root, [hit("src/main/java/Service.java"), hit("src/main/java/Raw.java")])).length, 2);
+  } finally { await rm(root, {recursive: true, force: true}); }
 });

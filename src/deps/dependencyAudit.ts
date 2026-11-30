@@ -126,12 +126,18 @@ export async function auditDependencies(root:string,signal?:AbortSignal):Promise
  return {status:"ok",manager:[manifestAudit.manager,"vendored js"].filter(Boolean).join(", "),findings:manifestAudit.findings+vendored.length,vulnerabilities:sorted,note};
 }
 async function auditManifests(root:string,signal?:AbortSignal):Promise<DependencyAudit>{
- const supported:[string,string][]=[["pom.xml","maven"],["package-lock.json","npm"],["requirements.txt","pip"],["poetry.lock","poetry"],["Pipfile.lock","pipenv"],["build.gradle","gradle"],["build.gradle.kts","gradle"],["yarn.lock","yarn"],["pnpm-lock.yaml","pnpm"],["go.mod","go"],["Cargo.lock","cargo"],["composer.lock","composer"],["Gemfile.lock","bundler"],["packages.lock.json","nuget"]];
+ const supported:[string,string][]=[["pom.xml","maven"],["package-lock.json","npm"],["requirements.txt","pip"],["poetry.lock","poetry"],["Pipfile.lock","pipenv"],["build.gradle","gradle"],["build.gradle.kts","gradle"],["yarn.lock","yarn"],["pnpm-lock.yaml","pnpm"],["go.mod","go"],["Cargo.lock","cargo"],["composer.lock","composer"],["Gemfile.lock","bundler"],["packages.lock.json","nuget"],["Package.resolved","swift"],["Podfile.lock","cocoapods"]];
  // Trivy scans recursively, so manifests in direct subfolders (api/, backend/) count too.
  const dirs=[root];
  try{for(const e of await readdir(root,{withFileTypes:true}))if(e.isDirectory()&&!/^\.|^(?:node_modules|vendor|target|build|dist|out)$/.test(e.name))dirs.push(join(root,e.name))}catch{/* unreadable root */}
  const names:string[]=[];
  for(const [file,name] of supported)for(const dir of dirs){if(!names.includes(name)&&await exists(join(dir,file)))names.push(name)}
+ // Xcode keeps Swift packages inside the project bundle: App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved.
+ if(!names.includes("swift"))for(const dir of dirs)for(const e of await readdir(dir).catch(()=>[] as string[])){
+  const inner=e.endsWith(".xcodeproj")?join(e,"project.xcworkspace"):e.endsWith(".xcworkspace")?e:undefined;
+  if(inner&&!names.includes("swift")&&await exists(join(dir,inner,"xcshareddata","swiftpm","Package.resolved")))names.push("swift");
+ }
+ const podsNote=names.includes("cocoapods")?". CocoaPods: there is no public vulnerability database for pods, so Podfile.lock packages are listed but not checked":"";
  let npmWithoutLock=false;
  if(!names.some(n=>["npm","yarn","pnpm"].includes(n)))for(const dir of dirs)if(await exists(join(dir,"package.json"))){npmWithoutLock=true;break}
  const manager=names.join(", ")||undefined;
@@ -148,7 +154,7 @@ async function auditManifests(root:string,signal?:AbortSignal):Promise<Dependenc
   let findings=0;
   for(const row of rows){const vulns=(row as {Vulnerabilities?:unknown[]})?.Vulnerabilities;if(Array.isArray(vulns))findings+=vulns.length}
   const vulnerabilities=parseTrivyVulnerabilities(parsed);
-  return {status:"ok",manager,findings,vulnerabilities,note:"Local Trivy database used; coverage depends on cached database freshness and supported ecosystems"+(npmWithoutLock?". "+lockHint:"")};
+  return {status:"ok",manager,findings,vulnerabilities,note:"Local Trivy database used; coverage depends on cached database freshness and supported ecosystems"+podsNote+(npmWithoutLock?". "+lockHint:"")};
  }catch(e){
   const err=e as NodeJS.ErrnoException;
   return {status:err.code==="ENOENT"?"missing":"failed",manager,findings:0,note:(err.code==="ENOENT"?"Install Trivy and provision its vulnerability database locally first":"Offline scan failed; check local database availability and scanner setup")+(npmWithoutLock?". "+lockHint:"")};
@@ -176,7 +182,7 @@ export function findDependencyLine(text:string,pkg:string,installed?:string,via?
 function declarationLine(text:string,pkg:string,installed?:string):number{
  const artifact=pkg.includes(":")?pkg.split(":").pop()!:pkg;
  const escaped=artifact.replace(/[.*+?^${}()|[\]]/g,"\\$&");
- const patterns=[new RegExp("<artifactId>\\s*"+escaped+"\\s*</artifactId>"),new RegExp("[\"']"+escaped+"[\"']"),new RegExp("^\\s*"+escaped+"(?:\\s|[=<>~!;]|$)","i")];
+ const patterns=[...(artifact.includes("/")?[new RegExp(escaped+"(?:\\.git)?[\"']","i")]:[]),new RegExp("<artifactId>\\s*"+escaped+"\\s*</artifactId>"),new RegExp("[\"']"+escaped+"[\"']"),new RegExp("^\\s*"+escaped+"(?:\\s|[=<>~!;]|$)","i")];
  const lines=text.split(/\r?\n/);
  const esc=(v:string)=>v.replace(/[.*+?^${}()|[\]]/g,"\\$&");
  if(installed){const stem=artifact.split(/[-_.]/)[0];if(stem.length>2)patterns.push(new RegExp("<[\\w.-]*"+esc(stem)+"[\\w.-]*>\\s*"+esc(installed)+"\\s*</"))}
@@ -255,6 +261,12 @@ export function manifestFor(target:string):string{
   "poetry.lock":"pyproject.toml","uv.lock":"pyproject.toml","Pipfile.lock":"Pipfile","Cargo.lock":"Cargo.toml","composer.lock":"composer.json","Gemfile.lock":"Gemfile","go.sum":"go.mod",
   "gradle.lockfile":"build.gradle","packages.lock.json":"*.csproj"};
  const name=target.split(/[\\/]/).pop()??target;
+ if(name==="Package.resolved"){
+  // Xcode project: the requirement lives in project.pbxproj; an .xcworkspace has no single project to edit.
+  const xcode=/^(.*?\.xcodeproj)[\\/]/.exec(target);
+  if(xcode)return xcode[1]+"/project.pbxproj";
+  return /\.xcworkspace[\\/]/.test(target)?target:target.slice(0,target.length-name.length)+"Package.swift";
+ }
  return map[name]?target.slice(0,target.length-name.length)+map[name]:target;
 }
 /** True when the manifest names the package itself (not only through another dependency). */
@@ -262,6 +274,8 @@ export function isDirectDependency(manifest:string,pkg:string):boolean{
  const name=pkg.includes(":")?pkg.split(":").pop()!:pkg;
  const quoted=name.replace(/[.*+?^${}()|[\]]/g,"\\$&");
  if(new RegExp("[\"'<>]"+quoted+"[\"'<>]").test(manifest))return true;
+ // Package.swift / project.pbxproj name a Swift package by its URL: "https://github.com/apple/swift-nio.git".
+ if(name.includes("/")&&new RegExp("[\"/]"+quoted+"(?:\\.git)?\"","i").test(manifest))return true;
  // requirements.txt, go.mod and Gemfile lines; go.mod marks transitive ones `// indirect`.
  return manifest.split(/\r?\n/).some(l=>!/\/\/\s*indirect/.test(l)&&new RegExp("^\\s*(?:require\\s+|gem\\s+)?[\"']?"+quoted+"[\"']?(?:\\s|[=<>~!;[]|$)","i").test(l));
 }
@@ -280,6 +294,13 @@ export function dependencyFix(target:string,pkg:string,installed:string,fixed:st
  if(/^cargo\.(lock|toml)$/.test(file))return direct?"set `"+pkg+" = \""+v+"\"` in Cargo.toml, then `cargo update -p "+pkg+"`":"`cargo update -p "+pkg+" --precise "+v+"`";
  if(/^composer\.(lock|json)$/.test(file))return direct?"`composer require \""+pkg+":^"+v+"\"`":"`composer update "+pkg+" --with-dependencies`";
  if(/^gemfile(\.lock)?$/.test(file))return "`bundle update "+pkg+"` (needs "+v+" or later)";
+ if(file==="package.resolved"){
+  const id=pkg.split("/").pop()!.replace(/\.git$/,""),xcode=/\.xc(?:odeproj|workspace)[\\/]/.test(target);
+  const update=xcode?"in Xcode, File > Packages > Update to Latest Package Versions":"`swift package update "+id+"`";
+  return direct?"require "+v+" or later for "+id+(xcode?" (Xcode: project > Package Dependencies)":" in Package.swift")+", then "+update:
+   update+" (needs "+v+" or later; if the package that pulls it in does not allow it, upgrade that package)";
+ }
+ if(file==="podfile.lock")return "`pod update "+pkg+"` (needs "+v+" or later; set `pod '"+pkg+"', '~> "+v+"'` in the Podfile)";
  if(file==="pom.xml"){const [g,a]=pkg.split(":");return a?(direct?"set `<version>"+v+"</version>` for `"+a+"` in pom.xml":"pin it in `<dependencyManagement>`: `<groupId>"+g+"</groupId><artifactId>"+a+"</artifactId><version>"+v+"</version>`"):undefined;}
  if(/\.gradle(\.kts)?$|^gradle\.lockfile$/.test(file))return direct?"use `"+pkg+":"+v+"` in build.gradle":"add `constraints { implementation(\""+pkg+":"+v+"\") }` to build.gradle";
  if(/\.csproj$|^packages\.lock\.json$/.test(file))return "`dotnet add package "+pkg+" --version "+v+"`";
@@ -326,7 +347,66 @@ export function planDependencyFix(target:string,finding:DependencyFinding,manife
   const bumped=lines[at]!==undefined?bumpVersion(lines[at],finding.installed,version.replace(/^v/,"")):undefined;
   if(bumped){lines[at]=bumped;return {manifest,advice,updated:lines.join("\n"),then};}
  }
+ if(/(?:^|[\\/])Package\.resolved$/.test(target)){
+  const updated=manifestText!==undefined&&direct&&/(?:Package\.swift|\.pbxproj)$/.test(manifest)?bumpSwiftRequirement(manifestText,finding.pkg,version.replace(/^v/,"")):undefined;
+  // Package.resolved holds commit hashes; only Swift Package Manager or Xcode can rewrite it.
+  return updated?{manifest,advice,updated,then:/\.pbxproj$/.test(manifest)?"xcodebuild -resolvePackageDependencies":"swift package update "+finding.pkg.split("/").pop()!.replace(/\.git$/,"")}:{manifest:target,advice,manual:true};
+ }
+ if(manifestText!==undefined&&!direct&&name==="pom.xml"){
+  const [g,a]=finding.pkg.split(":"),updated=a?pinInDependencyManagement(manifestText,g,a,version.replace(/^v/,"")):undefined;
+  if(updated)return {manifest,advice,updated,then};
+ }
  return {manifest,advice,then};
+}
+/**
+ * Swift package requirement in Package.swift (`from:` / `exact:` / `.upToNextMajor(from:)`) or an Xcode project.pbxproj
+ * (`minimumVersion =` / `version =`), next to the package URL. Branch, revision and range requirements are left alone (undefined).
+ */
+export function bumpSwiftRequirement(text:string,pkg:string,version:string):string|undefined{
+ const lines=text.split("\n"),url=new RegExp("[\"/]"+pkg.replace(/[.*+?^${}()|[\]]/g,"\\$&")+"(?:\\.git)?\"","i");
+ const at=lines.findIndex(l=>url.test(l));
+ if(at<0)return undefined;
+ for(let i=at;i<Math.min(lines.length,at+8);i++){
+  if(i>at&&/repositoryURL|\.package\s*\(/.test(lines[i]))break;
+  if(/\b(?:branch|revision)\s*[:=]|kind\s*=\s*(?:branch|revision|versionRange)|"\s*\.\.[.<]\s*"/.test(lines[i]))return undefined;
+  const swift=/(\b(?:from|exact)\s*:\s*")([\w.+-]+)(")/.exec(lines[i]),xcode=/(\b(?:minimumVersion|version)\s*=\s*)([\w.+-]+)(;)/.exec(lines[i]);
+  const m=swift??xcode;
+  if(m){if(m[2]===version)return undefined;lines[i]=lines[i].replace(m[0],m[1]+version+m[3]);return lines.join("\n");}
+  if(/\)\s*,?\s*$/.test(lines[i])&&!xcode&&/\.package\s*\(/.test(lines[at]))break;
+ }
+ return undefined;
+}
+/**
+ * Maven transitive CVE: pins the fixed version in <dependencyManagement>, which wins over versions that parents and BOMs bring.
+ * A literal version already managed there is bumped; a ${property} version is left to the model (undefined).
+ */
+export function pinInDependencyManagement(pom:string,group:string,artifact:string,version:string):string|undefined{
+ const esc=(t:string)=>t.replace(/[.*+?^${}()|[\]]/g,"\\$&");
+ const nl=pom.includes("\r\n")?"\r\n":"\n";
+ const managed=/<dependencyManagement>[\s\S]*?<\/dependencyManagement>/.exec(pom);
+ if(managed){
+  const entry=new RegExp("<dependency>(?:(?!</dependency>)[\\s\\S])*?<artifactId>\\s*"+esc(artifact)+"\\s*</artifactId>(?:(?!</dependency>)[\\s\\S])*?</dependency>").exec(managed[0]);
+  if(entry){
+   if(!new RegExp("<groupId>\\s*"+esc(group)+"\\s*</groupId>").test(entry[0]))return undefined;
+   const pinned=entry[0].replace(/<version>\s*[\w.+-]+\s*<\/version>/,"<version>"+version+"</version>");
+   if(pinned===entry[0])return undefined;
+   const at=managed.index+entry.index;
+   return pom.slice(0,at)+pinned+pom.slice(at+entry[0].length);
+  }
+ }
+ const unit=/\n([ \t]+)</.exec(pom)?.[1]??"    ";
+ const block=(indent:string)=>[indent+"<dependency>",indent+unit+"<groupId>"+group+"</groupId>",indent+unit+"<artifactId>"+artifact+"</artifactId>",indent+unit+"<version>"+version+"</version>",indent+"</dependency>"].join(nl);
+ if(managed){
+  const close=/([ \t]*)<\/dependencies>/.exec(managed[0]);
+  if(!close)return undefined;
+  const at=managed.index+close.index;
+  return pom.slice(0,at)+block(close[1]+unit)+nl+pom.slice(at);
+ }
+ // No <dependencyManagement> yet: add one before </project> (the POM model allows any element order).
+ const end=/([ \t]*)<\/project>\s*$/.exec(pom);
+ if(!end)return undefined;
+ const top=end[1]+unit;
+ return pom.slice(0,end.index)+top+"<dependencyManagement>"+nl+top+unit+"<dependencies>"+nl+block(top+unit+unit)+nl+top+unit+"</dependencies>"+nl+top+"</dependencyManagement>"+nl+pom.slice(end.index);
 }
 /** Instruction for the local model when no deterministic edit exists (transitive dependency, version range, property). */
 export function dependencyEditInstruction(finding:DependencyFinding,plan:DependencyFixPlan):string{

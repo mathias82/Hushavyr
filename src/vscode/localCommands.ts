@@ -179,17 +179,22 @@ async function runLocal(prompt: string): Promise<void> {
     void vscode.window.showErrorMessage("Local Ollama failed. No cloud fallback or external transfer was attempted.");
   }
 }
-export async function runWorkspaceTests(externalToken?: vscode.CancellationToken) {
+/** `say` reports why nothing ran (chat); without it the palette shows a notification. */
+export async function runWorkspaceTests(externalToken?: vscode.CancellationToken, say?: (text: string) => void) {
   if (externalToken?.isCancellationRequested) return;
+  const tell = (text: string) => say ? say(text) : void vscode.window.showInformationMessage(text);
   if (!vscode.workspace.isTrusted) {
-    void vscode.window.showWarningMessage("Trust this workspace before running its tests.");
+    if (say) say("Trust this workspace before running its tests.");
+    else void vscode.window.showWarningMessage("Trust this workspace before running its tests.");
     return;
   }
-  const folder = await vscode.window.showWorkspaceFolderPick({placeHolder: "Choose the project whose existing tests will run"});
-  if (!folder || folder.uri.scheme !== "file") return;
+  const folders = vscode.workspace.workspaceFolders ?? [];
+  const folder = folders.length === 1 ? folders[0] : await vscode.window.showWorkspaceFolderPick({placeHolder: "Choose the project whose existing tests will run"});
+  if (!folder || folder.uri.scheme !== "file") { if (say) say(folders.length ? "Cancelled. No tests ran." : "Open a local project folder first. No tests ran."); return; }
   const items = (await detectTestProfiles(folder.uri.fsPath)).map(profile => ({label: testProfiles[profile].label, profile}));
+  if (!items.length) { tell("No test setup found in " + folder.name + " (package.json, pom.xml, build.gradle, pytest…). No tests ran."); return; }
   const choice = await vscode.window.showQuickPick(items, {placeHolder: "Run existing tests locally (project scripts may execute code)"});
-  if (!choice) return;
+  if (!choice) { if (say) say("Cancelled. No tests ran."); return; }
   return vscode.window.withProgress({location: vscode.ProgressLocation.Notification,
     title: "Running " + choice.label, cancellable: true}, async (_, token) => {
     const controller = new AbortController();

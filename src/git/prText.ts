@@ -17,9 +17,9 @@ export const prTextSchema = {type: "object", properties: {commit: {type: "string
 export async function changesDiff(plan: PrPlan, exec: Exec = defaultExec): Promise<string> {
   const keep = plan.files.filter(f => !SKIP.test(f));
   let diff = "";
-  try { diff = await exec("git", ["diff", "--no-color", "--unified=2", "HEAD", "--", ...keep], plan.root); } catch { /* new repository */ }
+  try { diff = await exec("git", ["diff", "--no-color", "--unified=2", plan.committed ? plan.committed + "...HEAD" : "HEAD", "--", ...keep], plan.root); } catch { /* new repository */ }
   let untracked: string[] = [];
-  try { untracked = (await exec("git", ["ls-files", "--others", "--exclude-standard"], plan.root)).split("\n").filter(f => f && !SKIP.test(f)); } catch { /* none */ }
+  if (!plan.committed) try { untracked = (await exec("git", ["ls-files", "--others", "--exclude-standard"], plan.root)).split("\n").filter(f => f && !SKIP.test(f)); } catch { /* none */ }
   for (const file of untracked) {
     if (diff.length > MAX_DIFF_CHARS) break;
     try {

@@ -43,3 +43,22 @@ test("C# SQL concatenation of constants or continued literals is not flagged",()
  assert.deepEqual(scanSecurity("a.cs","cmd.CommandText = \"INSERT INTO \" + ROLE_TB_NAME + \" VALUES ($a)\";\ncmd.CommandText = \"SELECT a,\" +"),[]);
  assert.equal(scanSecurity("a.cs","cmd.CommandText = \"SELECT * FROM t WHERE n = '\" + name + \"'\";").length,1);
 });
+test("iOS: Swift, Objective-C and Info.plist rules fire on the bug and stay quiet on the safe twin",()=>{
+ const rules=(path:string,code:string)=>scanSecurity(path,code).map(i=>i.rule);
+ assert.deepEqual(rules("A.swift",'completionHandler(.useCredential, URLCredential(trust: challenge.protectionSpace.serverTrust!))'),["TLS certificate validation disabled"]);
+ assert.deepEqual(rules("A.swift",'guard let t = challenge.protectionSpace.serverTrust, SecTrustEvaluateWithError(t, nil) else { return }\ncompletionHandler(.useCredential, URLCredential(trust: t))'),[]);
+ assert.deepEqual(rules("A.swift",'final class PinnedSession: NSObject {\ncompletionHandler(.useCredential, URLCredential(trust: trust))'),["TLS certificate validation disabled"]);
+ assert.deepEqual(rules("A.swift",'UserDefaults.standard.set(token, forKey: "authToken")\nUserDefaults.standard.set(theme, forKey: "theme")'),["Sensitive data in UserDefaults"]);
+ assert.deepEqual(rules("A.swift",'sqlite3_exec(db, "SELECT * FROM users WHERE name = \'\\(name)\'", nil, nil, nil)\nsqlite3_prepare_v2(db, "SELECT * FROM users WHERE name = ?", -1, &s, nil)\nprint("SELECT count \\(id)")'),["SQL string concatenation"]);
+ assert.deepEqual(rules("A.swift",'let d = CC_MD5(p, n, &digest) // password'),["Weak cryptographic hash"]);
+ assert.deepEqual(rules("A.swift",'let d = CC_MD5(p, n, &digest) // cache key'),[]);
+ assert.deepEqual(rules("A.swift",'web.evaluateJavaScript("showName(\'\\(name)\')")\nweb.evaluateJavaScript("reload()")'),["JavaScript injection in web view"]);
+ assert.deepEqual(rules("A.swift",'NSKeyedUnarchiver.unarchiveObject(with: data)\ntry NSKeyedUnarchiver.unarchivedObject(ofClass: NSDictionary.self, from: data)'),["Insecure deserialization"]);
+ assert.deepEqual(rules("A.swift",'[kSecAttrAccessible: kSecAttrAccessibleAlways]\n[kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]'),["Keychain item readable while locked"]);
+ assert.deepEqual(rules("A.m",'NSString *q = [NSString stringWithFormat:@"SELECT * FROM users WHERE name = \'%@\'", name];\n[db executeQuery:@"SELECT * FROM users WHERE name = ?", name];'),["SQL string concatenation"]);
+ assert.deepEqual(rules("A.m",'[[NSUserDefaults standardUserDefaults] setObject:password forKey:@"password"];'),["Sensitive data in UserDefaults"]);
+ assert.deepEqual(rules("A.m",'CCCrypt(kCCEncrypt, kCCAlgorithmDES, 0, k, 8, NULL, d, l, o, ol, &m);\nCCCrypt(kCCEncrypt, kCCAlgorithmAES, kCCOptionPKCS7Padding, k, 32, iv, d, l, o, ol, &m);'),["Weak encryption algorithm"]);
+ assert.deepEqual(rules("A.m",'done(NSURLSessionAuthChallengeUseCredential, [NSURLCredential credentialForTrust:c.protectionSpace.serverTrust]);'),["TLS certificate validation disabled"]);
+ assert.deepEqual(rules("Info.plist","<key>NSAllowsArbitraryLoads</key>\n<true/>"),["App Transport Security disabled"]);
+ assert.deepEqual(rules("Info.plist","<key>NSAllowsArbitraryLoads</key>\n<false/>"),[]);
+});

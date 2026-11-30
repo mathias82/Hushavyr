@@ -29,7 +29,7 @@ export type SinkKind = "sql" | "nosql" | "command" | "code" | "path" | "ssrf" | 
 export interface TaintFile { path: string; text: string }
 export interface TaintFlow { kind: SinkKind; source: {path: string; line: number}; sink: {path: string; line: number}; via: string[] }
 
-const BRACES = /\.(?:java|kt|js|jsx|mjs|cjs|ts|tsx|cs|php|go|rs|scala|swift)$/i;
+const BRACES = /\.(?:java|kt|js|jsx|mjs|cjs|ts|tsx|cs|php|go|rs|scala|swift|mm?)$/i;
 /** The per-language source pattern for a file, or undefined. */
 function langSource(path: string, text: string): RegExp | undefined {
   const all = LANG_SOURCES.filter(s => s.lang.test(path) && (!s.scope || s.scope.test(text)));

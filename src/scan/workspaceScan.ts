@@ -40,7 +40,7 @@ export async function runWorkspaceScan(context: vscode.ExtensionContext, request
     return;
   }
   const excludes = "**/{.git,node_modules,target,build,dist,out,coverage,.venv,venv,.next,.idea,.vscode,vendor,__pycache__,.gradle,.mvn,obj,Pods,.terraform,.cache,.tox,.mypy_cache,.pytest_cache,bower_components,.nuxt,.svelte-kit,.turbo}/**";
-  const include = "**/*.{java,kt,py,js,jsx,ts,tsx,go,rs,cs,rb,php}";
+  const include = "**/*.{java,kt,py,js,jsx,ts,tsx,go,rs,cs,rb,php,swift,m,mm,plist}";
   const secretInclude = "**/*.{env,properties,yml,yaml,json,xml,toml,ini,conf}";
   const dotenvInclude = "**/.env{,.*}";
   // .hushavyr/ignore lets the team exclude intentional fixtures from every scan.

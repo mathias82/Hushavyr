@@ -1,0 +1,152 @@
+[
+  {
+    "id": "swift-tls-trust-bug",
+    "heldOut": false,
+    "sources": [
+      {
+        "path": "PinnedSession.swift",
+        "text": "import Foundation\n\nfinal class PinnedSession: NSObject, URLSessionDelegate {\n    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,\n                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {\n        guard let trust = challenge.protectionSpace.serverTrust else {\n            completionHandler(.performDefaultHandling, nil)\n            return\n        }\n        completionHandler(.useCredential, URLCredential(trust: trust))\n    }\n}"
+      }
+    ],
+    "expected": {
+      "path": "PinnedSession.swift",
+      "line": 10,
+      "mechanism": "trust|certificate|TLS|validat|man.in.the.middle|MITM"
+    }
+  },
+  {
+    "id": "swift-tls-trust-clean",
+    "heldOut": false,
+    "sources": [
+      {
+        "path": "PinnedSession.swift",
+        "text": "import Foundation\n\nfinal class PinnedSession: NSObject, URLSessionDelegate {\n    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,\n                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {\n        guard let trust = challenge.protectionSpace.serverTrust, SecTrustEvaluateWithError(trust, nil) else {\n            completionHandler(.cancelAuthenticationChallenge, nil)\n            return\n        }\n        completionHandler(.useCredential, URLCredential(trust: trust))\n    }\n}"
+      }
+    ]
+  },
+  {
+    "id": "swift-sqlite-interpolation-bug",
+    "heldOut": false,
+    "sources": [
+      {
+        "path": "UserStore.swift",
+        "text": "import SQLite3\n\nfinal class UserStore {\n    private let db: OpaquePointer\n\n    init(db: OpaquePointer) { self.db = db }\n\n    func delete(username: String) -> Bool {\n        let sql = \"DELETE FROM users WHERE name = '\\(username)'\"\n        return sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK\n    }\n}"
+      }
+    ],
+    "expected": {
+      "path": "UserStore.swift",
+      "line": 9,
+      "mechanism": "SQL|inject|interpolat|bind|parameter"
+    }
+  },
+  {
+    "id": "swift-sqlite-interpolation-clean",
+    "heldOut": false,
+    "sources": [
+      {
+        "path": "UserStore.swift",
+        "text": "import SQLite3\n\nfinal class UserStore {\n    private let db: OpaquePointer\n    private let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)\n\n    init(db: OpaquePointer) { self.db = db }\n\n    func delete(username: String) -> Bool {\n        var stmt: OpaquePointer?\n        guard sqlite3_prepare_v2(db, \"DELETE FROM users WHERE name = ?\", -1, &stmt, nil) == SQLITE_OK else { return false }\n        defer { sqlite3_finalize(stmt) }\n        sqlite3_bind_text(stmt, 1, username, -1, transient)\n        return sqlite3_step(stmt) == SQLITE_DONE\n    }\n}"
+      }
+    ]
+  },
+  {
+    "id": "swift-token-userdefaults-bug",
+    "heldOut": false,
+    "sources": [
+      {
+        "path": "SessionStore.swift",
+        "text": "import Foundation\n\nstruct SessionStore {\n    private let defaults = UserDefaults.standard\n\n    func save(accessToken: String) {\n        defaults.set(accessToken, forKey: \"accessToken\")\n    }\n\n    func accessToken() -> String? {\n        defaults.string(forKey: \"accessToken\")\n    }\n}"
+      }
+    ],
+    "expected": {
+      "path": "SessionStore.swift",
+      "line": 7,
+      "mechanism": "UserDefaults|Keychain|plain|insecure stor|token"
+    }
+  },
+  {
+    "id": "swift-token-userdefaults-clean",
+    "heldOut": false,
+    "sources": [
+      {
+        "path": "SessionStore.swift",
+        "text": "import Foundation\n\nstruct SessionStore {\n    private let defaults = UserDefaults.standard\n\n    func save(lastScreen: String) {\n        defaults.set(lastScreen, forKey: \"lastScreen\")\n    }\n\n    func lastScreen() -> String? {\n        defaults.string(forKey: \"lastScreen\")\n    }\n}"
+      }
+    ]
+  },
+  {
+    "id": "swift-last-page-index-bug",
+    "heldOut": false,
+    "sources": [
+      {
+        "path": "Pager.swift",
+        "text": "struct Pager {\n    let items: [String]\n    let pageSize: Int\n\n    /// Items of the last page; empty when there are no items.\n    func lastPage() -> ArraySlice<String> {\n        guard !items.isEmpty else { return [] }\n        let start = (items.count / pageSize) * pageSize\n        return items[start..<items.count]\n    }\n}"
+      }
+    ],
+    "expected": {
+      "path": "Pager.swift",
+      "line": 8,
+      "mechanism": "last page|empty|multiple|off.by.one|exact|count - 1|divisible"
+    }
+  },
+  {
+    "id": "swift-last-page-index-clean",
+    "heldOut": false,
+    "sources": [
+      {
+        "path": "Pager.swift",
+        "text": "struct Pager {\n    let items: [String]\n    let pageSize: Int\n\n    /// Items of the last page; empty when there are no items.\n    func lastPage() -> ArraySlice<String> {\n        guard !items.isEmpty else { return [] }\n        let start = ((items.count - 1) / pageSize) * pageSize\n        return items[start..<items.count]\n    }\n}"
+      }
+    ]
+  },
+  {
+    "id": "swift-cache-race-bug",
+    "heldOut": false,
+    "sources": [
+      {
+        "path": "ImageCache.swift",
+        "text": "import UIKit\n\nfinal class ImageCache {\n    private var images: [URL: UIImage] = [:]\n    private let queue = DispatchQueue(label: \"cache\", attributes: .concurrent)\n\n    func image(for url: URL) -> UIImage? {\n        queue.sync { images[url] }\n    }\n\n    func store(_ image: UIImage, for url: URL) {\n        queue.async { self.images[url] = image }\n    }\n}"
+      }
+    ],
+    "expected": {
+      "path": "ImageCache.swift",
+      "line": 12,
+      "mechanism": "race|barrier|concurrent|thread|data race"
+    }
+  },
+  {
+    "id": "swift-cache-race-clean",
+    "heldOut": false,
+    "sources": [
+      {
+        "path": "ImageCache.swift",
+        "text": "import UIKit\n\nfinal class ImageCache {\n    private var images: [URL: UIImage] = [:]\n    private let queue = DispatchQueue(label: \"cache\", attributes: .concurrent)\n\n    func image(for url: URL) -> UIImage? {\n        queue.sync { images[url] }\n    }\n\n    func store(_ image: UIImage, for url: URL) {\n        queue.async(flags: .barrier) { self.images[url] = image }\n    }\n}"
+      }
+    ]
+  },
+  {
+    "id": "swift-timer-retain-cycle-bug",
+    "heldOut": false,
+    "sources": [
+      {
+        "path": "Ticker.swift",
+        "text": "import Foundation\n\nfinal class Ticker {\n    private var timer: Timer?\n    private(set) var ticks = 0\n\n    func start() {\n        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in\n            self.ticks += 1\n        }\n    }\n\n    deinit { timer?.invalidate() }\n}"
+      }
+    ],
+    "expected": {
+      "path": "Ticker.swift",
+      "line": 8,
+      "mechanism": "retain cycle|strong reference|weak self|leak|never deallocat|deinit"
+    }
+  },
+  {
+    "id": "swift-timer-retain-cycle-clean",
+    "heldOut": false,
+    "sources": [
+      {
+        "path": "Ticker.swift",
+        "text": "import Foundation\n\nfinal class Ticker {\n    private var timer: Timer?\n    private(set) var ticks = 0\n\n    func start() {\n        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in\n            self?.ticks += 1\n        }\n    }\n\n    deinit { timer?.invalidate() }\n}"
+      }
+    ]
+  }
+]

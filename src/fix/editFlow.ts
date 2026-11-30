@@ -5,14 +5,14 @@ import {inlineText} from "../review/review";
 import {randomUUID} from "node:crypto";
 import {configuredClient, configuredModel} from "../model/model";
 import {LocalOllama} from "../model/ollama";
-import {codeBlock, editPrompt, editSchema, parseEdit, parseSummary, shortDiff} from "./codeEdit";
+import {codeBlock, editPrompt, editSchema, generateEdit, parseEdit, parseSummary, shortDiff} from "./codeEdit";
 import {escalate, MAX_ESCALATION_CHARS} from "../escalation/escalation";
 import {confirmPublicPayload, pickCopilotModel} from "../vscode/autoPrompt";
 import {writeRetainedAuditEvent} from "../escalation/audit";
 import {loadIgnore} from "../scan/teamMemory";
 
 export const MAX_EDIT_CHARS = 12_000;
-export interface EditTarget {uri: vscode.Uri; languageId: string; path: string; original: string; range?: vscode.Range; instruction: string; previousAnswer: string; title?: string}
+export interface EditTarget {uri: vscode.Uri; languageId: string; path: string; original: string; range?: vscode.Range; instruction: string; previousAnswer: string; title?: string; /** /improve: an unchanged answer is valid, so it is not asked again. */ improve?: boolean}
 interface Pending extends EditTarget {updated?: string; model: string; summary: string[]}
 const pending = new Map<string, Pending>();
 
@@ -24,9 +24,8 @@ function localClient(model?: string): LocalOllama {
 async function generateLocal(target: EditTarget, model: string, signal: AbortSignal): Promise<{updated?: string; summary: string[]}> {
   const client = localClient(model);
   await client.ensureInstalled(signal);
-  const raw = await client.generate(editPrompt(target.path, target.languageId, target.original, target.instruction, target.previousAnswer),
-    {schema: editSchema, signal, maxTokens: 12288});
-  const parsed = parseEdit(raw, target.original);
+  const {raw, text: parsed} = await generateEdit(prompt => client.generate(prompt, {schema: editSchema, signal, maxTokens: 12288}),
+    editPrompt(target.path, target.languageId, target.original, target.instruction, target.previousAnswer), target.original, !target.improve);
   const updated = parsed && target.range ? keepIndent(target.original, parsed) : parsed;
   return {updated, summary: updated ? parseSummary(raw) : []};
 }

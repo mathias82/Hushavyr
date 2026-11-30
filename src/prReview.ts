@@ -13,7 +13,7 @@ import {sarifLevel, toSarif} from "./scan/sarif";
 import {changedLines} from "./git/changedFiles";
 export {changedLines};
 
-const SOURCE = /\.(?:java|kt|py|js|jsx|mjs|cjs|ts|tsx|go|rs|cs|rb|php)$/;
+const SOURCE = /\.(?:java|kt|py|js|jsx|mjs|cjs|ts|tsx|go|rs|cs|rb|php|swift|mm?)$/;
 export const COMMENT_MARKER = "<!-- hushavyr-pr-review -->";
 
 /** Keeps findings on (or within `slack` lines of) changed lines, so a PR is judged on what it changed. */

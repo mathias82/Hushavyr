@@ -1,6 +1,6 @@
 import {isAbsolute, normalize} from "node:path";
 import {exec} from "../util/exec";
-const CODE = /\.(?:java|kt|[cm]?[jt]sx?|py|go|rs|cs|php|rb|c|cc|cpp|h|hpp|swift|sql|ya?ml|json|xml|gradle|sh)$/i;
+const CODE = /\.(?:java|kt|[cm]?[jt]sx?|py|go|rs|cs|php|rb|c|cc|cpp|h|hpp|swift|mm?|sql|ya?ml|json|xml|gradle|sh)$/i;
 
 /** Safe, bounded list of changed code files from `git` output (relative paths only, no traversal). */
 export function parseChangedFiles(output: string, limit = 12): string[] {

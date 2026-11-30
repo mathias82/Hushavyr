@@ -35,6 +35,13 @@ test("static review falls back to bundled rules when semgrep is missing", async 
   assert.ok(missing.findings.every(f => f.severity === "high" && f.path === "file:///Repo.java"));
 });
 
+test("static review adds the local Apple rules next to semgrep, which has no Objective-C support", async () => {
+  const objc = [{path: "UserDAO.m", text: "- (id)users:(NSString *)name {\n    NSString *sql = [NSString stringWithFormat:@\"SELECT * FROM users WHERE name = '%@'\", name];\n}"}];
+  const result = await staticReview(objc, "rules.yml", async () => JSON.stringify({results: []}));
+  assert.deepEqual(result.findings.map(f => [f.path, f.line]), [["UserDAO.m", 2]]);
+  assert.deepEqual((await staticReview(sqlSource, "rules.yml", async () => JSON.stringify({results: []}))).findings.filter(f => /Local rule: SQL string/.test(f.title)), []);
+});
+
 const finding = (line: number, title = "Issue " + line): Finding => ({title, severity: "medium", evidence: "x".repeat(10),
   fix: "fix", regressionTest: "test", status: "potential", path: "file:///A.java", line});
 
@@ -363,6 +370,22 @@ test("edit intent, safe edit parsing and short diff", async () => {
   assert.equal(shortDiff("a\nb", "a\nX", 60, 30), "@@ line 31 @@\n- b\n+ X"); // selection starting at file line 30
 });
 
+test("an /edit answer that returns the code unchanged is asked once more; /improve is not", async () => {
+  const { generateEdit } = await import("../fix/codeEdit");
+  const original = "a\nb\nc\nd\ne\n";
+  const answers = (...contents: string[]) => { const prompts: string[] = []; return {prompts, generate: async (p: string) => { prompts.push(p); return JSON.stringify({ content: contents[prompts.length - 1] }); }}; };
+  const edit = answers(original, "// top\n" + original);
+  assert.equal((await generateEdit(edit.generate, "P", original, true)).text, "// top\n" + original);
+  assert.equal(edit.prompts.length, 2);
+  assert.match(edit.prompts[1], /^P\n.*returned the code unchanged/);
+  const improve = answers(original, "// top\n" + original);
+  assert.equal((await generateEdit(improve.generate, "P", original, false)).text, undefined);
+  assert.equal(improve.prompts.length, 1);
+  const truncated = answers("a\n"); // not "unchanged": no second request
+  assert.equal((await generateEdit(truncated.generate, "P", original, true)).text, undefined);
+  assert.equal(truncated.prompts.length, 1);
+});
+
 test("pull request: new branch from main, commit, push, gh fallback to compare URL", async () => {
   const { branchName, compareUrl, statusPaths, createPullRequest } = await import("../git/pullRequest");
   assert.equal(branchName("Add MDC checks!", new Date("2026-11-21T09:05:00Z")), "hushavyr/add-mdc-checks-202611210905");
@@ -510,6 +533,32 @@ test("the pull request plan makes the first commit of a new repository; commit i
   execFileSync("git", ["remote", "add", "origin", "https://example.com/a.git"], {cwd: dir});
   const plan = await planPullRequest(dir);
   assert.ok(typeof plan !== "string" && plan.first && plan.current === "main", "a new repository plans the first commit on its branch");
+});
+
+test("/pr after /commit: the plan carries the commits the base branch does not have, and nothing is committed again", async () => {
+  const { planPullRequest, createPullRequest } = await import("../git/pullRequest");
+  const { mkdtemp, writeFile } = await import("node:fs/promises");
+  const { execFileSync } = await import("node:child_process");
+  const git = (cwd: string, ...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], {cwd}).toString();
+  const origin = await mkdtemp(join(tmpdir(), "hush-pr-o-"));
+  git(origin, "init", "-q", "--bare", "-b", "main");
+  const dir = await mkdtemp(join(tmpdir(), "hush-pr-c-"));
+  git(dir, "init", "-q", "-b", "main");
+  git(dir, "remote", "add", "origin", origin);
+  await writeFile(join(dir, "a.txt"), "x");
+  git(dir, "add", "-A"); git(dir, "commit", "-q", "-m", "base"); git(dir, "push", "-q", "-u", "origin", "main");
+  assert.match(String(await planPullRequest(dir)), /no changes to put in a pull request/);
+  await writeFile(join(dir, "b.txt"), "y");
+  git(dir, "add", "-A"); git(dir, "commit", "-q", "-m", "feat: b");
+  const plan = await planPullRequest(dir);
+  assert.ok(typeof plan !== "string" && plan.committed === "origin/main" && plan.base === "main");
+  assert.deepEqual(plan.files, ["b.txt"]);
+  const calls: string[] = [];
+  const exec = async (cmd: string, args: string[]) => { calls.push(cmd + " " + args.join(" ")); if (cmd === "gh") throw new Error("no gh"); return ""; };
+  const result = await createPullRequest(plan, "feat: b", exec);
+  assert.ok(!calls.some(c => c.startsWith("git commit") || c.startsWith("git add")), calls.join("\n"));
+  assert.ok(calls.some(c => c.startsWith("git push -u origin " + result.branch)));
+  assert.match(String(await planPullRequest(dir, undefined, true)), /no changes to commit/);
 });
 
 test("per-method focus lists functions with their real lines, largest first, and skips one-liners", () => {

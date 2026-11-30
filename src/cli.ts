@@ -12,11 +12,11 @@ import {collectImports, findVulnerableCall, vulnerableSymbols} from "./scan/reac
 import {flowSeverity, flowTitle, initJavaParser, loadTaintRules, pythonHandler, taintFlows, TaintFile} from "./scan/taint";
 
 const SKIP = new Set([".git", "node_modules", "target", "build", "dist", "out", "coverage", ".venv", "venv", ".next", ".idea", ".vscode", "vendor", "__pycache__", ".gradle", ".mvn", "obj", "Pods", ".terraform", ".cache", ".tox", ".mypy_cache", ".pytest_cache", "bower_components", ".nuxt", ".svelte-kit", ".turbo"]);
-const SOURCE = /\.(?:java|kt|py|js|jsx|mjs|cjs|ts|tsx|go|rs|cs|rb|php)$/;
+const SOURCE = /\.(?:java|kt|py|js|jsx|mjs|cjs|ts|tsx|go|rs|cs|rb|php|swift|mm?)$/;
 const LOCKFILE = /(?:package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|composer\.lock|Cargo\.lock|poetry\.lock|go\.sum)$/;
 // In Python request handlers taint analysis decides these: a call with a constant or validated argument is not reported.
 const TAINT_DECIDED = new Set(["potential-command-execution", "unsafe-dynamic-code-evaluation", "unsafe-python-deserialization", "sql-string-concatenation"]);
-const CONFIG = /(?:\.(?:env|properties|ya?ml|json|xml|toml|ini|conf)|^\.env(?:\..*)?)$/;
+const CONFIG = /(?:\.(?:env|properties|ya?ml|json|xml|toml|ini|conf|plist)|^\.env(?:\..*)?)$/;
 
 async function walk(dir: string, found: string[] = []): Promise<string[]> {
   for (const entry of await readdir(dir, {withFileTypes: true})) {
@@ -47,7 +47,7 @@ export async function scanFolder(root: string, rules: string, log: (line: string
     if (ignored(path)) continue;
     if (SOURCE.test(file)) taintFiles.push({path, text});
     if (SOURCE.test(file) && collectImports(path, text).length) depFiles.push({path, text});
-    if (SOURCE.test(file)) for (const issue of scanSecurity(path, text))
+    if (SOURCE.test(file) || file.endsWith(".plist")) for (const issue of scanSecurity(path, text))
       results.push({ruleId: issue.rule.replace(/\W+/g, "-").toLowerCase(), message: issue.rule + ": " + issue.advice, path, line: issue.line, level: sarifLevel(issue.severity)});
     // Lockfiles hold package names and integrity hashes, never credentials.
     if (!LOCKFILE.test(file)) for (const secret of scanSecrets(text, path))

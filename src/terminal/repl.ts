@@ -9,7 +9,7 @@ import {createInterface, Interface} from "node:readline";
 import {scanFolder} from "../cli";
 import {auditDependenciesWithOsv} from "../scan/codeScanners";
 import {MAX_CONTEXT_BYTES, ReviewSource, sourcePrompt} from "../review/context";
-import {editPrompt, editSchema, improveInstruction, parseEdit, parseSummary} from "../fix/codeEdit";
+import {editPrompt, editSchema, generateEdit, improveInstruction, parseEdit, parseSummary} from "../fix/codeEdit";
 import {detectTestProfiles, formatTestReceipt, runRegressionTests, testProfiles} from "../fix/regression";
 import {acceptManifestEdit, dependencyEditInstruction, findDependencyLine, groupVulnerabilities, parseDependencyFinding, planDependencyFix, resolveManifest} from "../deps/dependencyAudit";
 import type {Finding} from "../review/review";
@@ -100,8 +100,10 @@ class Session {
     });
   }
 
-  private async read(prompt: string): Promise<string | undefined> {
+  private async read(prompt: string, kind: "ready" | "ask" = "ask"): Promise<string | undefined> {
     if (this.interactive) { this.rl.setPrompt(prompt); this.rl.prompt(); }
+    // Machine-readable turn markers for scripts/acceptance: one command (or answer) is fed only when Hushavyr waits.
+    else if (process.env.HUSHAVYR_PROTOCOL === "1" && !this.queue.length) process.stdout.write("\n@@hushavyr:" + kind + "\n");
     while (!this.queue.length && !this.ended) await new Promise<void>(resolve => { this.wake = resolve; });
     this.wake = undefined;
     return this.queue.shift();
@@ -127,7 +129,7 @@ class Session {
 
   async loop(): Promise<void> {
     for (;;) {
-      const line = await this.read(cyan("hushavyr") + dim(" › "));
+      const line = await this.read(cyan("hushavyr") + dim(" › "), "ready");
       if (line === undefined) break;
       this.exitArmed = false;
       if (await this.run(line) === "exit") break;
@@ -712,9 +714,9 @@ class Session {
     // A found method or class is edited alone and put back: a smaller prompt, and the rest of the file cannot change.
     const part = this.part(file, hit);
     out(dim("Editing " + (hit ? describeHit(hit) : file.display) + " with " + this.model + "… (Ctrl+C cancels)"));
-    const raw = await this.client.generate(editPrompt(file.display + (hit ? " lines " + part.startLine + "-" + part.endLine : ""), languageOf(file.abs), part.text, request), {schema: editSchema, signal, maxTokens: 12288});
+    const prompt = editPrompt(file.display + (hit ? " lines " + part.startLine + "-" + part.endLine : ""), languageOf(file.abs), part.text, request);
+    const {raw, text: changed} = await generateEdit(p => this.client.generate(p, {schema: editSchema, signal, maxTokens: 12288}), prompt, part.text, !improve);
     if (signal.aborted) return;
-    const changed = parseEdit(raw, part.text);
     if (!changed) { out(yellow("The local model did not return a usable change. Nothing was changed.")); return; }
     const lines = file.text.split("\n");
     const updated = hit ? [...lines.slice(0, part.startLine - 1), ...keepIndent(part.text, changed.replace(/\n$/, "")).split("\n"), ...lines.slice(part.endLine)].join("\n") : changed;
@@ -909,7 +911,8 @@ class Session {
       out(dim("Commit: ") + text.commit);
       out(dim("Title:  ") + text.title);
       if (text.body) out(dim(text.body.slice(0, 2000)));
-      const question = "Commit all " + plan.files.length + " changed files, push to origin and open a pull request?";
+      const question = plan.committed ? "Push the commits not on " + plan.base + " (" + plan.files.length + " files) and open a pull request?"
+        : "Commit all " + plan.files.length + " changed files, push to origin and open a pull request?";
       const answer = (await this.reply(bold(question) + " [y/e/N] (e edits the text) ")) ?? "";
       if (!this.interactive && !this.declinedByCommand) out(question + " [y/e/N] " + answer);
       if (/^\s*e(dit)?\s*$/i.test(answer)) {

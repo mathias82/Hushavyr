@@ -1,6 +1,9 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {parseScannerOutput,runScanner} from "../../scan/externalScanners";
+import {parseScannerOutput,runScanner,dropIdentifierLeaks} from "../../scan/externalScanners";
+import {mkdtemp,writeFile,rm} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
 test("Semgrep parses locations without exposing source snippets",()=>{
  const output=JSON.stringify({results:[{check_id:"local.rule",path:"src/a.ts",start:{line:7},extra:{severity:"WARNING",lines:"SECRET"}}]});
  assert.deepEqual(parseScannerOutput("semgrep",output,"/repo"),[{tool:"semgrep",rule:"local.rule",severity:"WARNING",path:"src/a.ts",line:7}]);
@@ -36,4 +39,12 @@ test("Gitleaks history findings keep only a short commit id",()=>{
  const output=JSON.stringify([{File:"src/a.ts",StartLine:3,RuleID:"aws-key",Commit:"0123456789abcdef0123456789abcdef01234567",Secret:"REDACTED"},{File:"src/b.ts",StartLine:1,RuleID:"x",Commit:"not a sha"}]);
  const [a,b]=parseScannerOutput("gitleaks",output,"/repo");
  assert.equal(a.commit,"0123456");assert.equal(b.commit,undefined);assert.equal(JSON.stringify([a,b]).includes("REDACTED"),false);
+});
+test("Gitleaks generic-api-key on a UUID identifier is dropped, a UUID under a secret name is kept",async()=>{
+ const root=await mkdtemp(join(tmpdir(),"hush-gl-"));
+ try{
+  await writeFile(join(root,"seed.json"),'{\n "definitionKey": "id_3d30aab0-c25e-41f0-bc71-0123456789ab",\n "apiKey": "3d30aab0-c25e-41f0-bc71-0123456789ab",\n "clientKey": "sk_live_abcdef0123456789abcdef"\n}\n');
+  const at=(line:number)=>({tool:"gitleaks" as const,rule:"generic-api-key",severity:"HIGH",path:"seed.json",line});
+  assert.deepEqual((await dropIdentifierLeaks(root,[at(2),at(3),at(4)])).map(f=>f.line),[3,4]);
+ }finally{await rm(root,{recursive:true,force:true})}
 });

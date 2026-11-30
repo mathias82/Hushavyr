@@ -58,6 +58,25 @@ export function codeBlock(text: string): string | undefined {
   return /```[\w-]*\n([\s\S]*?)\n```/.exec(text)?.[1];
 }
 
+function returnedUnchanged(raw: string, original: string): boolean {
+  try {
+    const content = (JSON.parse(raw) as {content?: unknown}).content;
+    return typeof content === "string" && content.replace(/\r\n/g, "\n").trimEnd() === original.replace(/\r\n/g, "\n").trimEnd();
+  } catch { return false; }
+}
+
+/**
+ * Runs an edit prompt. qwen2.5-coder:14b sometimes returns the code unchanged while its summary claims the change, so an
+ * /edit (never /improve, where "no change" is a valid answer) is asked once more in that case.
+ */
+export async function generateEdit(generate: (prompt: string) => Promise<string>, prompt: string, original: string, retryUnchanged: boolean): Promise<{raw: string; text?: string}> {
+  const raw = await generate(prompt);
+  const text = parseEdit(raw, original);
+  if (text || !retryUnchanged || !returnedUnchanged(raw, original)) return {raw, text};
+  const again = await generate(prompt + "\nYour previous answer returned the code unchanged. Make the requested change this time.");
+  return {raw: again, text: parseEdit(again, original)};
+}
+
 /** Compact unified-style diff of the changed region (prefix/suffix trimmed). */
 /** firstLine: file line of the first line of `original`, so hunks of a selection show file line numbers. */
 export function shortDiff(original: string, updated: string, maxLines = 60, firstLine = 1): string {

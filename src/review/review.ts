@@ -186,7 +186,7 @@ export function inlineText(text: string): string {
   return text.replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-const FENCE_LANGUAGES: Record<string, string> = {js: "javascript", jsx: "javascript", mjs: "javascript", cjs: "javascript", ts: "typescript", tsx: "typescript", py: "python", java: "java", kt: "kotlin", go: "go", rb: "ruby", php: "php", cs: "csharp", rs: "rust", c: "c", h: "c", cpp: "cpp", swift: "swift", scala: "scala", sh: "bash", sql: "sql"};
+const FENCE_LANGUAGES: Record<string, string> = {js: "javascript", jsx: "javascript", mjs: "javascript", cjs: "javascript", ts: "typescript", tsx: "typescript", py: "python", java: "java", kt: "kotlin", go: "go", rb: "ruby", php: "php", cs: "csharp", rs: "rust", c: "c", h: "c", cpp: "cpp", swift: "swift", m: "objectivec", mm: "objectivec", scala: "scala", sh: "bash", sql: "sql"};
 /** Code-fence language for syntax highlighting; empty (plain) when unknown or a selection. */
 export function fenceLanguage(path?: string): string {
   return FENCE_LANGUAGES[path?.split(".").pop()?.toLowerCase() ?? ""] ?? "";

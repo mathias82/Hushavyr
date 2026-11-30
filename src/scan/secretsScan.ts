@@ -10,7 +10,7 @@ const GLOB = /\*\*?\/|\*\.|\{[\w.-]*(?:,[\w.-]*)+\}/;
 // Keys that only mention a secret (hashAlgorithm, secretProviderClass, passwordExpirationPolicy, apiKeyRef...) hold settings, labels or references.
 const NOT_SECRET_KEY = /(?:algorithm|provider_?class|last_?changed|changed_?at|length|min|max|ref|type|policy|expir\w*|name|time|subject|body|label|title|hint|message|text|placeholder|field|count|enabled|required|regex|pattern|rule|url|uri|path|file|header|param|mode|version|format|strength|validation|error|tooltip|description|prompt|colou?r|image|icon|id|state|focused|focus_?lost|prefix|result|confirmation|changed?|algorithms|request|response|dto|view|screen|dialog|form|input|button|visible|visibility|status|strategy|handler|callback|listener|validator|encoder|hasher|service|manager|repository|helper|factory|builder|options|settings)$|^(?:change|reset|forgot|show|hide|toggle|validate|is|has|use|on|was|did|should|can|will|apply|sign_?(?:in|up))(?=[A-Z_-]|$)|secretar(?:y|ies)/i;
 // In source code an unquoted value is a variable, property or method reference, never a literal credential.
-const CODE_FILE = /\.(?:cs|kt|kts|java|scala|groovy|ts|tsx|js|jsx|mjs|cjs|swift|go|py|rb|php|rs|dart|razor|vue|svelte)$/i;
+const CODE_FILE = /\.(?:cs|kt|kts|java|scala|groovy|ts|tsx|js|jsx|mjs|cjs|swift|mm?|go|py|rb|php|rs|dart|razor|vue|svelte)$/i;
 // `options.ApiKey`, `vm::onChange`, `var.db_password`, `GetKey()` style references, with any file type.
 const REFERENCE = /^!?[A-Za-z_$][\w$]*(?:(?:\?\.|!!\.|\.|::|->)[A-Za-z_$][\w$]*)+(?:\(\))?\)*$|^[A-Za-z_$][\w$]*\)+$/;
 function literalValue(raw: string): string | undefined {

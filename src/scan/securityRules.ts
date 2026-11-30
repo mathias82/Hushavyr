@@ -1,9 +1,13 @@
 /** Conservative, offline security checks. These are indicators, not exploit proofs. */
 export interface SecurityIssue {line:number; rule:string; severity:"HIGH"|"MEDIUM"; advice:string}
 /** context: the rule only fires when nearby code (20 lines either side) shows a security use. statement: the pattern sees the whole statement, continued while brackets are open. */
-type Rule={id:string;severity:"HIGH"|"MEDIUM";pattern:RegExp;advice:string;extensions:RegExp;context?:RegExp;statement?:boolean}
+type Rule={id:string;severity:"HIGH"|"MEDIUM";pattern:RegExp;advice:string;extensions:RegExp;context?:RegExp;statement?:boolean;unless?:RegExp;pair?:boolean}
 const SECRET_USE=/token|passw|secret|nonce|\bsalt|\botp\b|session|cookie|rememberme|csrf|api_?key|credential|captcha|\bpin\b|\biv\b|crypt|signature/i;
-const ANY=/\.(?:java|kt|js|ts|py|go|cs|php|rb|rs)$/;
+const ANY=/\.(?:java|kt|js|ts|py|go|cs|php|rb|rs|swift|mm?|plist)$/;
+const APPLE=/\.(?:swift|mm?)$/;
+// A trust challenge handler that evaluates the certificate (or pins it) is fine.
+// Real trust checks only: a type named "PinnedSession" that pins nothing must not hide the finding.
+const TRUST_CHECKED=/SecTrustEvaluate|SecTrustGetCertificate|SecTrustCopyKey|SecTrustCopyPublicKey|SecCertificateCopyData|SecTrustCopyCertificateChain|evaluateServerTrust|\bpinned\w*\s*\.\s*contains\s*\(/i;
 const rules:Rule[]=[
 {id:"SQL string concatenation",severity:"HIGH",pattern:/\b(?:query|execute|exec|raw)\s*\(\s*(?:"[^"]*\b(?:SELECT|INSERT|UPDATE|DELETE)\b[^"]*"\s*\+|'[^']*\b(?:SELECT|INSERT|UPDATE|DELETE)\b[^']*'\s*\+|f["'][^"']*\b(?:SELECT|INSERT|UPDATE|DELETE)\b[^"']*\{|`[^`]*\b(?:SELECT|INSERT|UPDATE|DELETE)\b[^`]*\$\{)/i,advice:"Use parameterized queries and bind variables; never build SQL from request data",extensions:ANY},
 
@@ -43,6 +47,15 @@ const rules:Rule[]=[
 {id:"PHP variable overwrite",severity:"HIGH",pattern:/\bextract\s*\(\s*\$_(?:GET|POST|REQUEST|COOKIE)\b/,advice:"Never extract() request data; read the fields you need explicitly",extensions:/\.php$/},
 {id:"Request validation disabled",severity:"MEDIUM",pattern:/\[\s*ValidateInput\s*\(\s*false\s*\)\s*\]|\bvalidateRequest\s*=\s*"false"/i,advice:"Keep ASP.NET request validation on and encode output",extensions:/\.cs$/},
 {id:"CSRF protection disabled",severity:"MEDIUM",pattern:/\bskip_before_action\s+:verify_authenticity_token\b|\bprotect_from_forgery\b[^#\n]*\bexcept\b/,advice:"Keep CSRF verification on for browser-facing actions",extensions:/\.rb$/},
+{id:"App Transport Security disabled",severity:"MEDIUM",pattern:/<key>\s*NSAllows(?:ArbitraryLoads(?:InWebContent|ForMedia)?|LocalNetworking)?\s*<\/key>\s*<true\s*\/>|<key>\s*NSExceptionAllowsInsecureHTTPLoads\s*<\/key>\s*<true\s*\/>/,advice:"Keep ATS on: remove NSAllowsArbitraryLoads and use HTTPS; if one host needs HTTP, add a narrow NSExceptionDomains entry",extensions:/\.plist$/,pair:true},
+{id:"TLS certificate validation disabled",severity:"HIGH",pattern:/\bURLCredential\s*\(\s*trust\s*:|\bNSURLCredential\s+credentialForTrust\s*:|\bcredentialForTrust:|setAllowsAnyHTTPSCertificate\s*:\s*YES|allowsAnyHTTPSCertificate\s*=\s*(?:true|YES)|validatesDomainName\s*=\s*(?:false|NO)|\bDisabledTrustEvaluator\s*\(|\bDisabledEvaluator\s*\(|\.disableEvaluation\b/,advice:"Evaluate the server trust (SecTrustEvaluateWithError, optionally pin the key) before accepting it; otherwise use .performDefaultHandling",extensions:APPLE,unless:TRUST_CHECKED},
+{id:"Weak cryptographic hash",severity:"MEDIUM",pattern:/\bCC_(?:MD[245]|SHA1)\s*\(|\bInsecure\.(?:MD5|SHA1)\b/,advice:"Use SHA256 (CryptoKit) or HMAC for security-sensitive hashes",extensions:APPLE,context:SECRET_USE},
+{id:"Weak encryption algorithm",severity:"MEDIUM",pattern:/\bkCCAlgorithm(?:DES|3DES|RC2|RC4|Blowfish|CAST)\b|\bkCCOptionECBMode\b/,advice:"Use AES.GCM or ChaChaPoly (CryptoKit) with a random nonce; DES, RC4 and ECB mode leak plaintext patterns",extensions:APPLE},
+{id:"SQL string concatenation",severity:"HIGH",pattern:/"[^"\n]*\b(?:SELECT\b[^"\n]*\bFROM|INSERT\s+INTO|UPDATE\b[^"\n]*\bSET|DELETE\s+FROM)\b[^"\n]*\\\(|stringWithFormat:\s*@"[^"]*\b(?:SELECT\b[^"]*\bFROM|INSERT\s+INTO|UPDATE\b[^"]*\bSET|DELETE\s+FROM)\b[^"]*%@|"[^"\n]*\b(?:SELECT\b[^"\n]*\bFROM|INSERT\s+INTO|UPDATE\b[^"\n]*\bSET|DELETE\s+FROM)\b[^"\n]*"\s*\+\s*(?!")[A-Za-z_]/i,advice:"Bind values with sqlite3_bind_* / ? placeholders (FMDB, GRDB arguments) instead of interpolating them into SQL",extensions:APPLE},
+{id:"Sensitive data in UserDefaults",severity:"MEDIUM",pattern:/\bUserDefaults\b[^\n]*\.set\s*\([^\n]*forKey\s*:\s*"[^"]*(?:token|passw|secret|api_?key|\bpin\b|credential|session)|\bset(?:Object|Value)\s*:[^\n]*forKey\s*:\s*@"[^"]*(?:token|passw|secret|api_?key|\bpin\b|credential|session)/i,advice:"UserDefaults is a plain file in the app container and goes into backups; store secrets in the Keychain",extensions:APPLE},
+{id:"Keychain item readable while locked",severity:"MEDIUM",pattern:/\bkSecAttrAccessibleAlways(?:ThisDeviceOnly)?\b/,advice:"Use kSecAttrAccessibleWhenUnlockedThisDeviceOnly (or AfterFirstUnlockThisDeviceOnly for background use)",extensions:APPLE},
+{id:"Insecure deserialization",severity:"MEDIUM",pattern:/\bunarchiveObject\s*\(\s*with|\bunarchiveObjectWith(?:Data|File)\s*:|\brequiresSecureCoding\s*=\s*(?:false|NO)\b|\bunarchiveTopLevelObjectWithData\b/,advice:"Use NSKeyedUnarchiver.unarchivedObject(ofClass:from:) with secure coding and fixed classes",extensions:APPLE},
+{id:"JavaScript injection in web view",severity:"HIGH",pattern:/\bevaluateJavaScript\s*\(\s*"[^"\n]*\\\(|\bevaluateJavaScript\s*:\s*\[NSString\s+stringWithFormat:|\bstringByEvaluatingJavaScriptFromString\s*:\s*\[NSString\s+stringWithFormat:/,advice:"Pass data with callAsyncJavaScript(_:arguments:) or JSON-encode it; never interpolate it into script text",extensions:APPLE},
 {id:"Mass assignment",severity:"MEDIUM",pattern:/\bparams(?:\.require\([^)]*\))?\.permit!|\.to_unsafe_h\b/,advice:"Whitelist attributes with params.require(...).permit(:a, :b)",extensions:/\.rb$/}
 ];
 /** The statement starting at line i, joined while brackets stay open (at most 20 lines). */
@@ -56,7 +69,8 @@ export function scanSecurity(path:string,source:string):SecurityIssue[]{
  const lines=source.split(/\r?\n/);
  for(let i=0;i<lines.length&&i<20000;i++){
   const line=lines[i];if(/^\s*(?:\/\/|#|\*)/.test(line))continue;
-  for(const rule of rules)if(rule.extensions.test(path)&&rule.pattern.test(rule.statement?statement(lines,i):line)&&(!rule.context||rule.context.test(lines.slice(Math.max(0,i-20),i+21).join("\n")))){
+  const near=():string=>lines.slice(Math.max(0,i-20),i+21).join("\n");
+  for(const rule of rules)if(rule.extensions.test(path)&&rule.pattern.test(rule.statement?statement(lines,i):rule.pair?line+"\n"+(lines[i+1]??""):line)&&(!rule.context||rule.context.test(near()))&&!(rule.unless&&rule.unless.test(near()))){
    results.push({line:i+1,rule:rule.id,severity:rule.severity,advice:rule.advice});
    if(results.length>=200)return results;
   }

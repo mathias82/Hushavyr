@@ -552,7 +552,9 @@
     "benchmark:static": "npm run build && node dist/benchmark.js --static --gate",
     "benchmark:owasp": "npm run build && node benchmarks/owasp.mjs",
     "benchmark:owasp-python": "npm run build && node benchmarks/owasp.mjs --lang python",
-    "benchmark:realworld": "npm run build && node benchmarks/realworld.mjs"
+    "benchmark:realworld": "npm run build && node benchmarks/realworld.mjs",
+    "acceptance": "node scripts/acceptance.mjs",
+    "release:publish": "node scripts/publish.mjs"
   },
   "devDependencies": {
     "@types/mocha": "^10.0.10",

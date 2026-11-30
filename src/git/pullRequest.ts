@@ -24,20 +24,44 @@ export function statusPaths(porcelain: string): string[] {
 }
 
 /** `first`: the repository has no commits yet, so /pr first pushes an empty "Initial commit" on the current branch as the base, then opens the pull request from a new branch. */
-export interface PrPlan {root: string; current: string; base: string; files: string[]; stat: string; remote: string; first?: boolean}
+/** `committed`: nothing is uncommitted, but the branch has commits that are not on `committed` (the base ref); /pr pushes those. */
+export interface PrPlan {root: string; current: string; base: string; files: string[]; stat: string; remote: string; first?: boolean; committed?: string}
 /** `commitOnly` plans a local commit: no remote is needed and the first commit of a new repository is allowed. */
 export async function planPullRequest(root: string, exec: Exec = defaultExec, commitOnly = false): Promise<PrPlan | string> {
   try { await exec("git", ["rev-parse", "--is-inside-work-tree"], root); } catch { return "This folder is not a git repository."; }
   const files = statusPaths(await exec("git", ["status", "--porcelain", "--untracked-files=all"], root));
-  if (!files.length) return commitOnly ? "There are no changes to commit." : "There are no changes to put in a pull request.";
+  const none = commitOnly ? "There are no changes to commit." : "There are no changes to put in a pull request.";
+  if (!files.length && commitOnly) return none;
   let hasHead = true;
   try { await exec("git", ["rev-parse", "--verify", "--quiet", "HEAD"], root); } catch { hasHead = false; }
+  if (!files.length && !hasHead) return none;
   // `rev-parse --abbrev-ref HEAD` fails before the first commit; symbolic-ref names the unborn branch.
   const current = (await exec("git", hasHead ? ["rev-parse", "--abbrev-ref", "HEAD"] : ["symbolic-ref", "--short", "HEAD"], root)).trim();
   let remote = "";
   try { remote = (await exec("git", ["remote", "get-url", "origin"], root)).trim(); } catch { if (!commitOnly) return "No `origin` remote is configured."; }
   let base = current;
-  try { base = (await exec("git", ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], root)).trim().replace(/^origin\//, ""); } catch { /* keep current */ }
+  try { base = (await exec("git", ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], root)).trim().replace(/^origin\//, ""); } catch {
+    // No origin/HEAD (e.g. a remote created by pushing): the usual default branch that exists on origin.
+    for (const name of DEFAULT_BRANCHES) {
+      if (name === current) continue;
+      try { await exec("git", ["rev-parse", "--verify", "--quiet", "refs/remotes/origin/" + name], root); base = name; break; } catch { /* next */ }
+    }
+  }
+  if (!files.length) {
+    // Already committed (e.g. /commit, then /pr): the pull request carries the commits the base does not have.
+    let ref = "";
+    for (const candidate of ["origin/" + base, base]) {
+      try { await exec("git", ["rev-parse", "--verify", "--quiet", candidate], root); ref = candidate; break; } catch { /* next */ }
+    }
+    if (!ref || !remote) return none;
+    let ahead = 0;
+    try { ahead = Number((await exec("git", ["rev-list", "--count", ref + "..HEAD"], root)).trim()) || 0; } catch { /* unrelated */ }
+    if (!ahead) return none;
+    const changed = (await exec("git", ["diff", "--name-only", ref + "...HEAD"], root)).split("\n").filter(Boolean);
+    let stat = "";
+    try { stat = (await exec("git", ["diff", "--stat", ref + "...HEAD"], root)).replace(/^\n+|\s+$/g, ""); } catch { /* names only */ }
+    return {root, current, base, files: changed, stat, remote, committed: ref};
+  }
   let stat = "";
   try { stat = (await exec("git", ["diff", "--stat", "HEAD"], root)).replace(/^\n+|\s+$/g, ""); } catch { /* new repository */ }
   // `git diff --stat` leaves out untracked files, which the commit will still add.
@@ -89,8 +113,10 @@ export async function createPullRequest(plan: PrPlan, title: string, exec: Exec 
     plan = {...plan, base: plan.current};
   }
   if (branch !== plan.current) await exec("git", ["switch", "-c", branch], plan.root);
-  await exec("git", ["add", "-A"], plan.root);
-  await exec("git", ["commit", "-m", commit], plan.root);
+  if (!plan.committed) {
+    await exec("git", ["add", "-A"], plan.root);
+    await exec("git", ["commit", "-m", commit], plan.root);
+  }
   await exec("git", ["push", "-u", "origin", branch], plan.root);
   const base = plan.base === branch ? "main" : plan.base;
   try {

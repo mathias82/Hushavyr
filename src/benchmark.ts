@@ -333,7 +333,7 @@ export function loadStoredCases(dir = join(__dirname, "..", "benchmarks", "revie
 }
 benchmarkCases.push(...loadStoredCases());
 
-const LANGUAGES: Record<string, string> = {java: "java", py: "python", js: "javascript", ts: "typescript", go: "go", cs: "csharp"};
+const LANGUAGES: Record<string, string> = {swift: "swift", m: "objectivec", mm: "objectivec", java: "java", py: "python", js: "javascript", ts: "typescript", go: "go", cs: "csharp"};
 export function language(fixture: BenchmarkCase): string {
   const ext = fixture.sources[0].path.split(".").pop() ?? "";
   return LANGUAGES[ext] ?? ext;

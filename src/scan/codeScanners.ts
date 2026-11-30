@@ -132,6 +132,36 @@ export function sourceResolver(root: string, classDirs: readonly string[], exist
   };
 }
 
+// FindSecBugs flags every parse through a factory it did not see configured. A factory built elsewhere in the project
+// (Spring bean, static helper) that rejects DTDs is safe, so XXE hits are dropped when the flagged file creates no factory
+// itself (or hardens it) and every place in the project that creates that factory hardens it.
+const XXE_FACTORY: Record<string, RegExp> = {
+  XXE_DOCUMENT: /\bDocumentBuilderFactory\.newInstance\(/,
+  XXE_SAXPARSER: /\bSAXParserFactory\.newInstance\(/,
+  XXE_XMLREADER: /\b(?:SAXParserFactory\.newInstance|XMLReaderFactory\.createXMLReader)\(/,
+  XXE_XMLSTREAMREADER: /\bXMLInputFactory\.(?:newInstance|newFactory)\(/,
+  XXE_DTD_TRANSFORM_FACTORY: /\bTransformerFactory\.(?:newInstance|newDefaultInstance)\(/,
+  XXE_XSLT_TRANSFORM_FACTORY: /\bTransformerFactory\.(?:newInstance|newDefaultInstance)\(/,
+};
+const XXE_HARDENED = /disallow-doctype-decl"\s*,\s*true|ACCESS_EXTERNAL_DTD|SUPPORT_DTD\s*,\s*(?:false|Boolean\.FALSE)/;
+export async function dropHardenedXxe(root: string, findings: CodeFinding[]): Promise<CodeFinding[]> {
+  const xxe = findings.filter(f => XXE_FACTORY[f.rule.replace(/^findsecbugs-/, "")]);
+  if (!xxe.length) return findings;
+  const read = async (path: string): Promise<string> => { try { return await readFile(path, "utf8"); } catch { return ""; } };
+  const sources = await Promise.all((await find(root, (rel, dir) => !dir && /\.(?:java|kt|scala|groovy)$/.test(rel), 3000, 12)).map(async f => ({rel: relative(root, f).replace(/\\/g, "/"), text: await read(f)})));
+  const byPath = new Map(sources.map(s => [s.rel, s.text]));
+  const projectSafe = (factory: RegExp): boolean => {
+    const creators = sources.filter(s => factory.test(s.text) && !TEST_PATH.test(s.rel));
+    return creators.length > 0 && creators.every(s => XXE_HARDENED.test(s.text));
+  };
+  const drop = new Set(xxe.filter(f => {
+    const factory = XXE_FACTORY[f.rule.replace(/^findsecbugs-/, "")], text = byPath.get(f.path) ?? "";
+    if (!text) return false;
+    return factory.test(text) ? XXE_HARDENED.test(text) : projectSafe(factory);
+  }));
+  return findings.filter(f => !drop.has(f));
+}
+
 const failure = (tool: CodeScanner, reason: CodeScanResult["reason"]): CodeScanResult => ({tool, status: "failed", findings: [], reason});
 
 /** Runs one optional analyzer on `root`; returns "skipped" when the project has nothing it can analyze. */
@@ -170,7 +200,7 @@ export async function runCodeScanner(tool: CodeScanner, root: string, options: C
     try { output = await readFile(report, "utf8"); } catch { return failure(tool, "execution-failed"); }
     if (tool === "findsecbugs") {
       if (!output.includes("<BugCollection")) return failure(tool, "invalid-output");
-      return {tool, status: "ok", findings: parseSpotBugs(output, sourceResolver(root, classDirs), max)};
+      return {tool, status: "ok", findings: await dropHardenedXxe(root, parseSpotBugs(output, sourceResolver(root, classDirs), max))};
     }
     try { JSON.parse(output); } catch { return failure(tool, "invalid-output"); }
     return {tool, status: "ok", findings: tool === "bandit" ? parseBandit(output, root, max) : parseGosec(output, root, max)};
