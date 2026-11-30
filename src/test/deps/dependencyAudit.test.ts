@@ -110,6 +110,25 @@ test("reads title and fix from review markers and rejects bad replacements", () 
 test("changed file list drops traversal, lockfiles and build output", () => {
   assert.deepEqual(parseChangedFiles("src/a.ts\n../x.ts\n/etc/p.py\npackage-lock.json\nnode_modules/q/i.js\ndist/b.js\nREADME.md\nsrc/B.java"), ["src/a.ts", "src/B.java"]);
 });
+test("/scan-changed files: uncommitted and new code files in git, undefined outside git", async () => {
+  const {uncommittedFiles} = await import("../../git/changedFiles");
+  const {execFileSync} = await import("node:child_process");
+  const {mkdtempSync: tmp, writeFileSync: write, realpathSync} = await import("node:fs");
+  const {tmpdir} = await import("node:os");
+  const {join} = await import("node:path");
+  const plain = realpathSync(tmp(join(tmpdir(), "hush-nogit-")));
+  assert.equal(await uncommittedFiles(plain), undefined);
+  const repo = realpathSync(tmp(join(tmpdir(), "hush-git-")));
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...args], {cwd: repo});
+  git("init", "-q");
+  write(join(repo, "A.java"), "class A {}\n");
+  write(join(repo, "B.java"), "class B {}\n");
+  git("add", "."); git("commit", "-qm", "init");
+  assert.deepEqual([...(await uncommittedFiles(repo))!], []);
+  write(join(repo, "A.java"), "class A { int x; }\n");
+  write(join(repo, "C.java"), "class C {}\n");
+  assert.deepEqual([...(await uncommittedFiles(repo))!].sort(), [join(repo, "A.java"), join(repo, "C.java")]);
+});
 
 import {auditDependencies} from "../../deps/dependencyAudit";
 import {mkdtempSync, mkdirSync, writeFileSync} from "node:fs";

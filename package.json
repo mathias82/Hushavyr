@@ -4,7 +4,7 @@
   "author": "Matthaios Stavrou",
   "publisher": "mathias82",
   "description": "Free, private AI code review and security scanner for VS Code. Runs locally with Ollama: finds bugs, OWASP vulnerabilities (SQL injection, XSS), leaked secrets and dependency CVEs, fixes them behind a diff you approve, also from the terminal (`hushavyr`). Your code never leaves your machine; nothing is installed or downloaded without your approval.",
-  "version": "1.0.28",
+  "version": "1.0.29",
   "private": true,
   "engines": {
     "vscode": "^1.90.0"
@@ -466,7 +466,7 @@
           },
           {
             "name": "scan-changed",
-            "description": "Scan only changed source files since the last completed local scan"
+            "description": "Scan only files changed since the last commit (git diff HEAD and new files)"
           },
           {
             "name": "secrets",

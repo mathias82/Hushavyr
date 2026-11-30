@@ -1,6 +1,7 @@
 # Changelog
 
-## Unreleased
+## 1.0.29
+- **VS Code Chat `/scan-changed` checks your uncommitted changes:** like the terminal, it scans only the files changed since the last commit (`git diff HEAD` and new files) and says so when there are none. Before, without an earlier complete `/scan` it reviewed every file with the local model, which took about 25 minutes on a 450-file project. Outside git it still checks the files changed since the last scan.
 - **Maven transitive CVE fix is instant:** the fix pins the safe version in `<dependencyManagement>` directly (or bumps the version already managed there) instead of asking the local model to rewrite the whole pom.xml, which timed out on large poms. Same in the terminal `/fix`.
 - **Clearer error when a dependency fix does not finish:** a timeout now says so and shows the manual step, instead of "Run Setup if Ollama is not running"; cancelling shows nothing.
 - **iOS projects (Swift, Objective-C):** `/security`, `/secrets` and `/review` cover `.swift`, `.m`, `.mm` and `.plist` files, including disabled TLS trust checks and SQL built with string formatting. `/dependencies` checks Swift packages from `Package.resolved`, including the one inside an Xcode project. The fix raises the requirement in `Package.swift` or `project.pbxproj`. `Podfile.lock` packages are listed and the note says there is no public vulnerability database for CocoaPods.

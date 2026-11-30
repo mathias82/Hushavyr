@@ -179,7 +179,7 @@ Type `@ai-privacy` in VS Code Chat, then one of these commands. They are the sam
 | `/pr` | Commits your changes to a new branch, pushes it and opens a pull request (`gh`, or a GitHub link). Asks first and stops if it finds credentials. |
 | `/review-changes` | Reviews your uncommitted changes: only the changed methods (with a few lines around them), not whole files |
 | `/scan` | Reviews the whole project: AI, Semgrep, Gitleaks, the optional analyzers, built-in rules, data flow and CVEs |
-| `/scan-changed` | Same as `/scan`, but only for files that changed since the last scan |
+| `/scan-changed` | Same as `/scan`, but only for files changed since the last commit (`git diff HEAD` and new files). Outside git: files changed since the last scan |
 | `/security` | Fast project security scan without AI: rules, credentials, and request input that reaches SQL, shell, eval, files or URLs |
 | `/secrets` · `/gitleaks` | Finds hardcoded passwords and keys (values are hidden). `/gitleaks history` also checks every past git commit |
 | `/dependencies` | Finds CVEs with Trivy and OSV-Scanner and shows whether your code calls the vulnerable function |

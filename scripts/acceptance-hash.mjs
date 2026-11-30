@@ -14,6 +14,13 @@ export function sourceHash(root) {
   for (const f of [...new Set(files)]) {
     let text;
     try { text = readFileSync(join(root, f)); } catch { continue; }
+    // The version number is not tested behaviour: bumping it after the acceptance run keeps the report valid.
+    if (f === "package.json" || f === "package-lock.json") {
+      const json = JSON.parse(text.toString("utf8"));
+      delete json.version;
+      if (json.packages?.[""]) delete json.packages[""].version;
+      text = JSON.stringify(json);
+    }
     hash.update(f + "\0").update(text).update("\0");
   }
   return {hash: hash.digest("hex"), dirty: git("status", "--porcelain", "--", ...SHIPPED).trim() !== ""};

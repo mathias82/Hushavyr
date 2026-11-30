@@ -24,9 +24,13 @@ async function drive(trace: (text: string) => void): Promise<void> {
   ws.getConfiguration = (section?: string, scope?: vscode.ConfigurationScope) => {
     const config = getConfiguration(section, scope);
     if (section !== "chat") return config;
-    return new Proxy(config, {get: (target, name) => name === "get"
-      ? (key: string, fallback?: unknown) => key === "disableAIFeatures" ? false : target.get(key, fallback)
-      : Reflect.get(target, name)});
+    // A wrapper, not a Proxy: VS Code's configuration object has a frozen "get".
+    return {
+      get: (key: string, fallback?: unknown) => key === "disableAIFeatures" ? false : config.get(key, fallback),
+      has: (key: string) => config.has(key),
+      inspect: (key: string) => config.inspect(key),
+      update: (key: string, value: unknown, target?: vscode.ConfigurationTarget | boolean) => config.update(key, value, target)
+    } as vscode.WorkspaceConfiguration;
   };
   const ext = vscode.extensions.getExtension("mathias82.hushavyr");
   if (!ext) throw new Error("extension not loaded");

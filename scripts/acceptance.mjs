@@ -47,7 +47,8 @@ const REJECT = /^(?:Uncaught )?(?:TypeError|ReferenceError|RangeError|SyntaxErro
 
 /** One step per slash command. {file} and {name} come from the sample or project; write steps run only on copies. */
 function steps(file, name, {write}) {
-  const m = MODEL_S, s = SCAN_S, q = QUICK_S;
+  // Chat /scan reviews every file with the model: on a real project (hundreds of files) that takes far longer.
+  const m = MODEL_S, s = write ? SCAN_S : Math.max(SCAN_S, Number(opt("project-scan-timeout", "3600"))), q = QUICK_S;
   const all = [
     {id: "help", t: "/help", c: {command: "help", prompt: ""}, to: q, expect: "review"},
     {id: "help-cmd", t: "/help fix", c: {command: "help", prompt: "fix"}, to: q, expect: "fix"},

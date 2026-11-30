@@ -17,6 +17,7 @@ import * as vscode from "vscode";
 import {offerToolInstallation} from "../model/setup";
 import {dependencyRowInfo, findingLink, streamFlows, readSmallText, deterministicForScan, workspaceTaintRules} from "./scanFindings";
 import {markDependencies} from "../deps/dependencyMarkers";
+import {uncommittedFiles} from "../git/changedFiles";
 export {clearDependencyMarkers} from "../deps/dependencyMarkers";
 
 const scanCommands = new Set(["scan", "scan-changed", "secrets", "security", "gitleaks", "dependencies"]);
@@ -53,7 +54,23 @@ export async function runWorkspaceScan(context: vscode.ExtensionContext, request
     }
     return false;
   };
-  const files = (await vscode.workspace.findFiles(include, excludes)).filter(uri => !ignored(uri)).sort((a, b) => a.fsPath.localeCompare(b.fsPath));
+  let files = (await vscode.workspace.findFiles(include, excludes)).filter(uri => !ignored(uri)).sort((a, b) => a.fsPath.localeCompare(b.fsPath));
+  if (request.command === "scan-changed") {
+    // Same as the terminal: files changed since the last commit (git diff HEAD and new files) in git folders.
+    const changed = new Set<string>();
+    let git = false;
+    for (const folder of vscode.workspace.workspaceFolders) {
+      const paths = await uncommittedFiles(folder.uri.fsPath);
+      if (paths) { git = true; for (const path of paths) changed.add(path); }
+    }
+    if (git) {
+      files = files.filter(uri => changed.has(resolve(uri.fsPath)));
+      if (!files.length) {
+        stream.markdown("No uncommitted changes (git diff HEAD and new files). Nothing to scan. Run `/scan` for every file.");
+        return;
+      }
+    }
+  }
   // Configuration-only projects still require deterministic secrets review.
   const indexKey = "hushavyr.scanIndex.v1:" + vscode.workspace.workspaceFolders.map(folder => folder.uri.toString()).join("|");
   const incremental = request.command === "scan-changed";

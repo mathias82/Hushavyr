@@ -1,4 +1,4 @@
-import {isAbsolute, normalize} from "node:path";
+import {isAbsolute, normalize, resolve} from "node:path";
 import {exec} from "../util/exec";
 const CODE = /\.(?:java|kt|[cm]?[jt]sx?|py|go|rs|cs|php|rb|c|cc|cpp|h|hpp|swift|mm?|sql|ya?ml|json|xml|gradle|sh)$/i;
 
@@ -51,4 +51,10 @@ export async function changedLineMap(root: string, limit = 12): Promise<Map<stri
     for (const path of files) result.set(path, lines.get(path) ?? "all");
   } catch { /* not a git repository */ }
   return result;
+}
+
+/** Absolute paths of uncommitted code files under `root` (same as /scan-changed in the terminal), or undefined outside git. */
+export async function uncommittedFiles(root: string): Promise<Set<string> | undefined> {
+  try { await exec("git", ["rev-parse", "--is-inside-work-tree"], {cwd: root, timeout: 15000, windowsHide: true}); } catch { return undefined; }
+  return new Set([...(await changedLineMap(root, 5000)).keys()].map(path => resolve(root, path)));
 }
