@@ -5,6 +5,7 @@ import {homedir} from "node:os";
 import {join} from "node:path";
 import {hasOsvDatabase} from "../scan/codeScanners";
 import {LocalOllama} from "../model/ollama";
+import {autostartReady, installAutostart} from "../model/ollamaAutostart";
 import {detectInstallers, detectTools, hasInstaller, installCommands, InstallableTool, manualInstall, OLLAMA_SERVE_ENV, ollamaInstaller, relevantTools, runs, setupPlan, toolCommand} from "../model/setupSteps";
 
 export interface SetupIO {
@@ -67,7 +68,8 @@ export async function terminalSetup(io: SetupIO, endpoint: string, model: string
     io.out("Missing dependency and security analyzers: " + missing.map(t => installCommands[t].label).join(", "));
     if (await io.ask("Install them too?")) chosen = missing;
   }
-  const steps = setupPlan({platform, root, ollama, installer, running, model, modelReady: installed.includes(model), tools: chosen, osvInstalled: tools["osv-scanner"], osvDatabase, installers});
+  const startAtLogin = !autostartReady(platform) && await io.ask("Start Ollama automatically at login (no `ollama serve` after every restart)?");
+  const steps = setupPlan({platform, root, ollama, installer, running, model, modelReady: installed.includes(model), tools: chosen, osvInstalled: tools["osv-scanner"], osvDatabase, installers, startAtLogin});
   if (!steps.length) { io.out("Everything is set up: Ollama is running and " + model + " is downloaded."); return true; }
   io.out("Setup will run " + steps.length + " step(s) on this machine:");
   steps.forEach((step, i) => io.out("  " + (i + 1) + ". " + step.label + "\n     " + io.dim(step.command)));
@@ -85,6 +87,10 @@ export async function terminalSetup(io: SetupIO, endpoint: string, model: string
       for (let t = 0; t < 30 && !up && !io.signal.aborted; t++) { await wait(1000); up = await probe.isRunning(); }
       if (!up) { failed.push("the Ollama server did not start (run `ollama serve` to see why)"); break; }
       io.out(io.dim("  Ollama is running on " + endpoint));
+    } else if (step.kind === "ollama-autostart") {
+      const error = await installAutostart(platform);
+      if (error) failed.push(step.label + " (" + error + ")");
+      else io.out(io.dim("  Ollama will start at your next login"));
     } else if (step.kind === "model") {
       let last = -1;
       try {

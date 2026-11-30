@@ -3,9 +3,8 @@ import {execFile} from "node:child_process";
 import {existsSync} from "node:fs";
 import {homedir} from "node:os";
 import {defaultFindSecBugsPlugin} from "../scan/codeScanners";
-
-/** Ollama server environment: flash attention and an 8-bit KV cache roughly halve context memory with no visible quality loss. */
-export const OLLAMA_SERVE_ENV = {OLLAMA_FLASH_ATTENTION: "1", OLLAMA_KV_CACHE_TYPE: "q8_0"};
+import {autostartCommand} from "./ollamaAutostart";
+export {OLLAMA_SERVE_ENV} from "./ollamaAutostart";
 
 export type Runner = (executable: string, args: string[]) => Promise<boolean>;
 const defaultRunner: Runner = (executable, args) => new Promise(resolve =>
@@ -65,14 +64,17 @@ export interface SetupState {
   tools: InstallableTool[]; osvInstalled: boolean; osvDatabase: boolean;
   /** Defaults to Homebrew on macOS and nothing elsewhere. */
   installers?: Installers;
+  /** The user chose to start Ollama at login (offered only when nothing starts it yet). */
+  startAtLogin?: boolean;
 }
-export interface SetupStep { kind: "ollama-install" | "ollama-start" | "model" | "tool" | "osv-database"; label: string; command: string; tool?: InstallableTool }
+export interface SetupStep { kind: "ollama-install" | "ollama-start" | "ollama-autostart" | "model" | "tool" | "osv-database"; label: string; command: string; tool?: InstallableTool }
 
 /** The steps that bring this machine to a working setup, in order: Ollama, its server, the model, then the chosen analyzers. */
 export function setupPlan(state: SetupState): SetupStep[] {
   const steps: SetupStep[] = [];
   if (!state.ollama && state.installer) steps.push({kind: "ollama-install", label: "Install Ollama", command: state.installer});
   if (!state.running) steps.push({kind: "ollama-start", label: "Start the local Ollama server (127.0.0.1 only)", command: "ollama serve"});
+  if (state.startAtLogin) steps.push({kind: "ollama-autostart", label: "Start Ollama automatically at login (flash attention, 8-bit KV cache)", command: autostartCommand(state.platform)});
   if (!state.modelReady) steps.push({kind: "model", label: "Download the model " + state.model + " (several GB, once)", command: "ollama pull " + state.model});
   if (state.platform === "win32") return steps;
   const installers = state.installers ?? {brew: state.platform === "darwin", pipx: false, go: false};

@@ -219,3 +219,35 @@ test("VS Code with no model set uses an installed model instead of downloading a
     assert.equal(await installedModel(config("qwen2.5-coder:7b"), 24 * gb), "qwen2.5-coder:7b");
   } finally { server.close(); }
 });
+
+test("start at login: one login item per OS that runs ollama serve with the server env, skipped when an installer already made one", () => {
+  const {autostartPaths, autostartReady, autostartContent, findOllama} = require("../../model/ollamaAutostart") as typeof import("../../model/ollamaAutostart");
+  const env = {APPDATA: "C:\\Users\\u\\AppData\\Roaming", LOCALAPPDATA: "C:\\Users\\u\\AppData\\Local", PATH: ""};
+  assert.equal(autostartPaths("darwin", "/Users/u", {})?.file, "/Users/u/Library/LaunchAgents/dev.hushavyr.ollama.plist");
+  assert.equal(autostartPaths("linux", "/home/u", {})?.file, "/home/u/.config/systemd/user/hushavyr-ollama.service");
+  assert.match(autostartPaths("win32", "C:\\Users\\u", env)?.file ?? "", /Startup.hushavyr-ollama\.vbs$/);
+  assert.equal(autostartReady("darwin", "/Users/u", {}, () => false), false);
+  assert.equal(autostartReady("linux", "/home/u", {}, path => path === "/etc/systemd/system/ollama.service"), true);
+  assert.equal(autostartReady("win32", "C:\\Users\\u", env, path => path.endsWith("Ollama.lnk")), true);
+  assert.equal(autostartReady("aix", "/u", {}, () => false), true);
+
+  const plist = autostartContent("darwin", "/opt/homebrew/bin/ollama");
+  assert.match(plist, /<string>\/opt\/homebrew\/bin\/ollama<\/string><string>serve<\/string>/);
+  assert.match(plist, /<key>OLLAMA_FLASH_ATTENTION<\/key><string>1<\/string><key>OLLAMA_KV_CACHE_TYPE<\/key><string>q8_0<\/string>/);
+  assert.match(plist, /<key>RunAtLoad<\/key><true\/>/);
+  const unit = autostartContent("linux", "/usr/local/bin/ollama");
+  assert.match(unit, /ExecStart="\/usr\/local\/bin\/ollama" serve\nEnvironment=OLLAMA_FLASH_ATTENTION=1\nEnvironment=OLLAMA_KV_CACHE_TYPE=q8_0/);
+  assert.match(unit, /WantedBy=default\.target/);
+  const vbs = autostartContent("win32", "C:\\Program Files\\Ollama\\ollama.exe");
+  assert.match(vbs, /Environment\("Process"\)\("OLLAMA_KV_CACHE_TYPE"\) = "q8_0"/);
+  assert.match(vbs, /Run """C:\\Program Files\\Ollama\\ollama\.exe"" serve", 0, False/);
+
+  // Login services do not get the shell PATH, so the item needs the absolute path.
+  assert.equal(findOllama("darwin", {PATH: "/usr/bin"}, path => path === "/opt/homebrew/bin/ollama"), "/opt/homebrew/bin/ollama");
+  assert.equal(findOllama("linux", {PATH: "/x/bin"}, path => path === "/x/bin/ollama"), "/x/bin/ollama");
+  assert.equal(findOllama("linux", {PATH: ""}, () => false), undefined);
+
+  const ready = {platform: "linux" as const, ollama: true, running: true, model: "m", modelReady: true, tools: [], osvInstalled: false, osvDatabase: false};
+  assert.deepEqual(setupPlan(ready), []);
+  assert.deepEqual(setupPlan({...ready, running: false, modelReady: false, startAtLogin: true}).map(s => s.kind), ["ollama-start", "ollama-autostart", "model"]);
+});

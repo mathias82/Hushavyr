@@ -3,6 +3,7 @@ import {homedir, totalmem} from "node:os";
 import {defaultFindSecBugsPlugin, hasOsvDatabase} from "../scan/codeScanners";
 import {LocalOllama} from "./ollama";
 import {startOllamaServer} from "./ollamaCommands";
+import {autostartReady, installAutostart} from "./ollamaAutostart";
 import {detectInstallers, detectTools, hasInstaller, installCommands, InstallableTool, manualInstall, ollamaInstaller, osvDatabaseCommand, relevantTools, runs, setupPlan, toolCommand} from "./setupSteps";
 import {tr} from "../vscode/i18n";
 import {existsSync} from "node:fs";
@@ -145,15 +146,18 @@ export async function runSetup(): Promise<void> {
   // The `hushavyr` command for terminals outside VS Code (Terminal.app, iTerm, Windows Terminal).
   const shimMissing = !existsSync(shimPath(platform, homedir(), process.env));
   const autoUpdateOff = !config.get<boolean>("autoUpdateVulnDb", false);
-  let terminalCommand = false, autoUpdate = false;
-  if (missing.length || shimMissing || autoUpdateOff) {
+  const loginMissing = !autostartReady(platform);
+  let terminalCommand = false, autoUpdate = false, startAtLogin = false;
+  if (missing.length || shimMissing || autoUpdateOff || loginMissing) {
     const picked = await vscode.window.showQuickPick([
-      ...missing.map(tool => ({label: installCommands[tool].label, description: installCommands[tool].purpose, picked: true, tool: tool as InstallableTool | "terminal" | "auto-update"})),
+      ...missing.map(tool => ({label: installCommands[tool].label, description: installCommands[tool].purpose, picked: true, tool: tool as InstallableTool | "terminal" | "auto-update" | "login"})),
+      ...(loginMissing ? [{label: "Start Ollama at login", description: "no need to run ollama serve after every restart (flash attention, 8-bit KV cache)", picked: true, tool: "login" as const}] : []),
       ...(shimMissing ? [{label: "hushavyr terminal command", description: "use Hushavyr in every terminal, not only in VS Code", picked: true, tool: "terminal" as const}] : []),
       ...(autoUpdateOff ? [{label: "Update CVE databases daily", description: "before a dependency scan, download the latest public Trivy and OSV data when over a day old", picked: true, tool: "auto-update" as const}] : [])],
       {canPickMany: true, placeHolder: "What to install (uncheck any you do not want)"});
     if (!picked) return;
-    chosenTools = picked.flatMap(item => item.tool === "terminal" || item.tool === "auto-update" ? [] : [item.tool]);
+    chosenTools = picked.flatMap(item => item.tool === "terminal" || item.tool === "auto-update" || item.tool === "login" ? [] : [item.tool]);
+    startAtLogin = picked.some(item => item.tool === "login");
     terminalCommand = picked.some(item => item.tool === "terminal");
     autoUpdate = picked.some(item => item.tool === "auto-update");
   }
@@ -162,7 +166,7 @@ export async function runSetup(): Promise<void> {
     if (terminalCommand) await vscode.commands.executeCommand(INSTALL_TERMINAL_COMMAND);
   };
 
-  const steps = setupPlan({platform, root, ollama, installer, running, model, modelReady: installed.includes(model), tools: chosenTools, osvInstalled: tools["osv-scanner"], osvDatabase, installers});
+  const steps = setupPlan({platform, root, ollama, installer, running, model, modelReady: installed.includes(model), tools: chosenTools, osvInstalled: tools["osv-scanner"], osvDatabase, installers, startAtLogin});
   const summary = () => "Ollama: " + (ollama || steps.some(s => s.kind === "ollama-install") ? "installed" : "missing") + " · model " + model +
     " · analyzers: " + (Object.keys(tools) as InstallableTool[]).filter(tool => tools[tool] || chosenTools.includes(tool)).map(tool => installCommands[tool].label).join(", ");
   if (!steps.length) {
@@ -187,6 +191,9 @@ export async function runSetup(): Promise<void> {
         let up = false;
         for (let t = 0; t < 30 && !up && !token.isCancellationRequested; t++) { await wait(1000); up = await probe.isRunning(); }
         if (!up) { failed.push("the Ollama server did not start (see the Hushavyr: Ollama server terminal)"); return; }
+      } else if (step.kind === "ollama-autostart") {
+        const error = await installAutostart(platform);
+        if (error) failed.push(step.label + " (" + error + ")");
       } else if (step.kind === "model") {
         let last = 0;
         try {
