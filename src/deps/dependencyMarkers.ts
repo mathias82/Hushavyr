@@ -29,7 +29,7 @@ export async function markDependencies(context: vscode.ExtensionContext, root: v
     }
     const text = texts.get(uri.toString());
     if (text === undefined) continue;
-    const line = findDependencyLine(text, v.pkg, v.installed) - 1;
+    const line = findDependencyLine(text, v.pkg, v.installed, v.via?.[target]) - 1;
     const diagnostic = new vscode.Diagnostic(new vscode.Range(line, 0, line, Number.MAX_SAFE_INTEGER),
       v.id + " in " + v.pkg + " " + v.installed + " (" + v.severity + ")" + (v.fixed ? ". Fixed in " + v.fixed + "." : ". No fix available."),
       levels[v.severity] ?? vscode.DiagnosticSeverity.Information);

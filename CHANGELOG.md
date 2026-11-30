@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.28
+- **No file limit on scans:** `/security`, `/secrets`, `/scan` and the terminal scans no longer stop at 5,000 files, and files are read in parallel. Build and cache folders (`__pycache__`, `.gradle`, `.mvn`, `obj`, `Pods`, `.terraform`, `.cache`, `.tox`, `.nuxt`, `.svelte-kit`, `.turbo` and others) are skipped.
+- **Cross-file data flow on every file, without freezing VS Code:** the analysis no longer stops at 3,000 files. It runs in a background thread, and the chat shows "Cross-file data flow: analysing N files…". Cancelling a scan stops only that scan.
+- **`/dependencies` starts right away:** with daily auto-update on, a CVE database that is over a day old is used as is and refreshed in the background after the check. Hushavyr waits only when there is no database yet.
+- **Correct line for transitive CVEs:** a vulnerable package that a manifest does not declare itself (for example `jackson-core` through `spring-boot-starter-web`) now links to the line of the direct dependency that brings it in, shown as "(via …)", instead of line 1.
+
 ## 1.0.27
 - **Clearer listing:** the README and description now state at the top what Hushavyr changes on your machine (VS Code terminal PATH only; Ollama, models, scanners, the `hushavyr` launcher and shell-profile line only when you ask).
 - Fewer, more accurate Marketplace keywords (no other products' names).

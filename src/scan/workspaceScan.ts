@@ -7,7 +7,8 @@ import {autoUpdateIfStale, offerUpdateIfStale, vulnDbAges, vulnDbStatus} from ".
 import {runScanner} from "./externalScanners";
 import {auditDependenciesWithOsv, CodeFinding, runCodeScanners, scannerLabel, statusLine} from "./codeScanners";
 import {join, resolve, relative, isAbsolute} from "node:path";
-import {initJavaParser, taintFlows, TaintFile} from "./taint";
+import {TaintFile} from "./taint";
+import {taintFlowsAsync} from "./taintAsync";
 import {collectImports, findVulnerableCall, reachability, SymbolCall, vulnerableSymbols} from "./reachability";
 import {scanSecurity} from "./securityRules";
 import {scanSecrets} from "./secretsScan";
@@ -23,12 +24,22 @@ const deterministicCommands = new Set(["secrets", "security", "gitleaks", "depen
 export const isScanCommand = (command?: string): boolean => !!command && scanCommands.has(command);
 export const isDeterministicCommand = (command?: string): boolean => !!command && deterministicCommands.has(command);
 
+/** Reads files concurrently in fixed-size chunks (bounded memory), yielding them in the original order. */
+async function* readInParallel(uris: readonly vscode.Uri[], token: vscode.CancellationToken, maxBytes?: number): AsyncGenerator<[vscode.Uri, string | undefined]> {
+  const chunk = 64;
+  for (let i = 0; i < uris.length && !token.isCancellationRequested; i += chunk) {
+    const slice = uris.slice(i, i + chunk);
+    const texts = await Promise.all(slice.map(uri => readSmallText(uri, maxBytes)));
+    for (let j = 0; j < slice.length; j++) yield [slice[j], texts[j]];
+  }
+}
+
 export async function runWorkspaceScan(context: vscode.ExtensionContext, request: vscode.ChatRequest, stream: vscode.ChatResponseStream, token: vscode.CancellationToken): Promise<void> {
   if (!vscode.workspace.isTrusted || vscode.env?.remoteName || !vscode.workspace.workspaceFolders?.length) {
     stream.markdown("Open a trusted local project folder before starting a workspace review. Nothing was sent.");
     return;
   }
-  const excludes = "**/{.git,node_modules,target,build,dist,out,coverage,.venv,venv,.next,.idea,.vscode,vendor}/**";
+  const excludes = "**/{.git,node_modules,target,build,dist,out,coverage,.venv,venv,.next,.idea,.vscode,vendor,__pycache__,.gradle,.mvn,obj,Pods,.terraform,.cache,.tox,.mypy_cache,.pytest_cache,bower_components,.nuxt,.svelte-kit,.turbo}/**";
   const include = "**/*.{java,kt,py,js,jsx,ts,tsx,go,rs,cs,rb,php}";
   const secretInclude = "**/*.{env,properties,yml,yaml,json,xml,toml,ini,conf}";
   const dotenvInclude = "**/.env{,.*}";
@@ -42,11 +53,7 @@ export async function runWorkspaceScan(context: vscode.ExtensionContext, request
     }
     return false;
   };
-  const files = (await vscode.workspace.findFiles(include, excludes, 5001)).filter(uri => !ignored(uri)).sort((a, b) => a.fsPath.localeCompare(b.fsPath));
-  if (files.length > 5000) {
-    stream.markdown("Workspace contains over 5000 candidate files. Narrow the workspace or use a smaller project; no partial scan was started.");
-    return;
-  }
+  const files = (await vscode.workspace.findFiles(include, excludes)).filter(uri => !ignored(uri)).sort((a, b) => a.fsPath.localeCompare(b.fsPath));
   // Configuration-only projects still require deterministic secrets review.
   const indexKey = "hushavyr.scanIndex.v1:" + vscode.workspace.workspaceFolders.map(folder => folder.uri.toString()).join("|");
   const incremental = request.command === "scan-changed";
@@ -71,19 +78,15 @@ export async function runWorkspaceScan(context: vscode.ExtensionContext, request
     // Deterministic checks run locally before Ollama availability is required.
     if (request.command !== "dependencies") {
     const [configFiles, dotenvFiles] = await Promise.all([
-      vscode.workspace.findFiles(secretInclude, excludes, 5001),
-      vscode.workspace.findFiles(dotenvInclude, excludes, 5001)
+      vscode.workspace.findFiles(secretInclude, excludes),
+      vscode.workspace.findFiles(dotenvInclude, excludes)
     ]);
     const secretFiles = [...new Map([...configFiles, ...dotenvFiles].filter(uri => !ignored(uri)).map(uri => [uri.toString(), uri])).values()];
-    if (secretFiles.length > 5000) {
-      stream.markdown("**Secret scan incomplete:** more than 5,000 configuration files; narrow the workspace.\n\n");
-    } else {
+    {
       let secretFindings = 0;
       let secretChecked = 0;
-      for (const uri of secretFiles) {
-        if (token.isCancellationRequested) break;
-        // Same limit as the terminal scan (cli.ts): regex-only, so large exports are still cheap to check.
-        const text = await readSmallText(uri, 200_000);
+      // Same limit as the terminal scan (cli.ts): regex-only, so large exports are still cheap to check.
+      for await (const [uri, text] of readInParallel(secretFiles, token, 200_000)) {
         if (text === undefined) { failedReads++; continue; }
         secretChecked++;
         const relative = vscode.workspace.asRelativePath(uri);
@@ -152,9 +155,7 @@ export async function runWorkspaceScan(context: vscode.ExtensionContext, request
       const depFiles: {path: string; text: string}[] = [];
       const depUris = new Map<string, vscode.Uri>();
       const uriOf = new Map<string, vscode.Uri>();
-      for (const uri of files) {
-        if (token.isCancellationRequested) break;
-        const localContent = await readSmallText(uri);
+      for await (const [uri, localContent] of readInParallel(files, token)) {
         if (localContent === undefined) continue;
         const relative = vscode.workspace.asRelativePath(uri);
         if (request.command === "dependencies") {
@@ -177,7 +178,7 @@ export async function runWorkspaceScan(context: vscode.ExtensionContext, request
         }
       }
       if (request.command === "dependencies") {
-        await autoUpdateIfStale();
+        const refreshDbs = await autoUpdateIfStale();
         for (const folder of vscode.workspace.workspaceFolders ?? []) {
           const {audit, osv, vulnerabilities} = await auditDependenciesWithOsv(folder.uri.fsPath, controller.signal);
           const lang = uiLanguage();
@@ -227,6 +228,7 @@ export async function runWorkspaceScan(context: vscode.ExtensionContext, request
           await markDependencies(context, folder.uri, groups);
           if (audit.status === "missing") await offerToolInstallation("trivy");
         }
+        refreshDbs();
         return;
       }
       if (request.command === "gitleaks") {
@@ -254,8 +256,8 @@ export async function runWorkspaceScan(context: vscode.ExtensionContext, request
       }
       let flowCount = 0;
       if (request.command === "security" && !token.isCancellationRequested) {
-        await initJavaParser();
-        const flows = taintFlows(taintFiles, await workspaceTaintRules(stream));
+        stream.markdown("**Cross-file data flow:** analysing " + taintFiles.length + " files…\n\n");
+        const flows = await taintFlowsAsync(taintFiles, await workspaceTaintRules(stream), controller.signal);
         flowCount = flows.length;
         streamFlows(flows, uriOf, stream);
       }

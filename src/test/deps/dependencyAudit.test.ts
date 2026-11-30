@@ -218,3 +218,45 @@ test("plans a dependency upgrade: deterministic bump when direct, model edit oth
   assert.ok(!acceptManifestEdit("package.json", pkg, edited.replace("},\n  \"overrides\"", "}\n  \"overrides\""), minimist), "invalid JSON");
   assert.ok(!acceptManifestEdit("package.json", pkg, pkg, minimist), "no change");
 });
+
+test("vulnDbsState: missing waits for a first download, stale is scanned as is and refreshed later", {skip: process.platform === "win32"}, async () => {
+  const {mkdtemp, mkdir, writeFile: write, chmod} = await import("node:fs/promises");
+  const {tmpdir} = await import("node:os");
+  const {join: joinPath} = await import("node:path");
+  const {vulnDbsState} = await import("../../deps/vulnDbDownload");
+  const dir = await mkdtemp(joinPath(tmpdir(), "hushavyr-db-"));
+  const bin = joinPath(dir, "bin"), cache = joinPath(dir, "trivy");
+  await mkdir(bin);
+  await write(joinPath(bin, "trivy"), "#!/bin/sh\nexit 0\n");
+  await chmod(joinPath(bin, "trivy"), 0o755);
+  const saved = {HOME: process.env.HOME, PATH: process.env.PATH, TRIVY_CACHE_DIR: process.env.TRIVY_CACHE_DIR, OSV: process.env.OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY};
+  Object.assign(process.env, {HOME: dir, PATH: bin, TRIVY_CACHE_DIR: cache, OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY: joinPath(dir, "osv")});
+  try {
+    assert.equal(await vulnDbsState(), "missing");
+    await mkdir(joinPath(cache, "db"), {recursive: true});
+    await write(joinPath(cache, "db", "metadata.json"), JSON.stringify({DownloadedAt: new Date(Date.now() - 48 * 3_600_000).toISOString()}));
+    assert.equal(await vulnDbsState(), "stale");
+    await write(joinPath(cache, "db", "metadata.json"), JSON.stringify({DownloadedAt: new Date().toISOString()}));
+    assert.equal(await vulnDbsState(), "fresh");
+  } finally {
+    process.env.PATH = saved.PATH;
+    process.env.HOME = saved.HOME;
+    if (saved.TRIVY_CACHE_DIR === undefined) delete process.env.TRIVY_CACHE_DIR; else process.env.TRIVY_CACHE_DIR = saved.TRIVY_CACHE_DIR;
+    if (saved.OSV === undefined) delete process.env.OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY; else process.env.OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY = saved.OSV;
+  }
+});
+
+test("a transitive CVE points at the direct dependency that brings it in", () => {
+  const [v] = parseTrivyVulnerabilities({Results: [{Target: "admin-service/pom.xml",
+    Packages: [
+      {ID: "app", Relationship: "root", DependsOn: ["web"]},
+      {ID: "web", Name: "org.springframework.boot:spring-boot-starter-web", Relationship: "direct", DependsOn: ["json"]},
+      {ID: "json", Name: "org.springframework.boot:spring-boot-starter-json", Relationship: "indirect", DependsOn: ["jc"]},
+      {ID: "jc", Name: "com.fasterxml.jackson.core:jackson-core", Relationship: "indirect"}],
+    Vulnerabilities: [{VulnerabilityID: "CVE-2025-1", PkgID: "jc", PkgName: "com.fasterxml.jackson.core:jackson-core", InstalledVersion: "2.17.2", Severity: "HIGH"}]}]});
+  assert.equal(v.via, "org.springframework.boot:spring-boot-starter-web");
+  const [group] = groupVulnerabilities([v]);
+  const pom = "<project>\n<dependencies>\n<dependency>\n <groupId>org.springframework.boot</groupId>\n <artifactId>spring-boot-starter-web</artifactId>\n</dependency>";
+  assert.equal(findDependencyLine(pom, group.pkg, group.installed, group.via?.["admin-service/pom.xml"]), 5);
+  assert.equal(findDependencyLine("<project/>", group.pkg, group.installed, group.via?.["admin-service/pom.xml"]), 1);
+});

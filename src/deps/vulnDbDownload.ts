@@ -26,6 +26,12 @@ export async function downloadVulnDatabases(roots: readonly string[], signal?: A
 
 /** True when an installed scanner's database is missing or over a day old. */
 export async function vulnDbsStale(): Promise<boolean> {
+  return await vulnDbsState() !== "fresh";
+}
+
+/** "missing" when an installed scanner has no database yet, "stale" when one is over a day old. */
+export async function vulnDbsState(): Promise<"fresh" | "stale" | "missing"> {
   const [trivy, osv, hasTrivy, hasOsv] = await Promise.all([trivyDbAgeHours(), osvDbAgeHours(), runs("trivy", ["--version"]), runs("osv-scanner", ["--version"])]);
-  return hasTrivy && dbIsStale(trivy) || hasOsv && dbIsStale(osv);
+  if (hasTrivy && trivy === undefined || hasOsv && osv === undefined) return "missing";
+  return hasTrivy && dbIsStale(trivy) || hasOsv && dbIsStale(osv) ? "stale" : "fresh";
 }

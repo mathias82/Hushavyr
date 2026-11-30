@@ -11,7 +11,7 @@ import {loadIgnore} from "./scan/teamMemory";
 import {collectImports, findVulnerableCall, vulnerableSymbols} from "./scan/reachability";
 import {flowSeverity, flowTitle, initJavaParser, loadTaintRules, pythonHandler, taintFlows, TaintFile} from "./scan/taint";
 
-const SKIP = new Set([".git", "node_modules", "target", "build", "dist", "out", "coverage", ".venv", "venv", ".next", ".idea", ".vscode", "vendor", "__pycache__"]);
+const SKIP = new Set([".git", "node_modules", "target", "build", "dist", "out", "coverage", ".venv", "venv", ".next", ".idea", ".vscode", "vendor", "__pycache__", ".gradle", ".mvn", "obj", "Pods", ".terraform", ".cache", ".tox", ".mypy_cache", ".pytest_cache", "bower_components", ".nuxt", ".svelte-kit", ".turbo"]);
 const SOURCE = /\.(?:java|kt|py|js|jsx|mjs|cjs|ts|tsx|go|rs|cs|rb|php)$/;
 const LOCKFILE = /(?:package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|composer\.lock|Cargo\.lock|poetry\.lock|go\.sum)$/;
 // In Python request handlers taint analysis decides these: a call with a constant or validated argument is not reported.
@@ -20,7 +20,6 @@ const CONFIG = /(?:\.(?:env|properties|ya?ml|json|xml|toml|ini|conf)|^\.env(?:\.
 
 async function walk(dir: string, found: string[] = []): Promise<string[]> {
   for (const entry of await readdir(dir, {withFileTypes: true})) {
-    if (found.length >= 5000) break;
     if (entry.isDirectory()) { if (!SKIP.has(entry.name)) await walk(join(dir, entry.name), found); }
     else if (entry.isFile() && (SOURCE.test(entry.name) || CONFIG.test(entry.name))) found.push(join(dir, entry.name));
   }
@@ -80,7 +79,7 @@ export async function scanFolder(root: string, rules: string, log: (line: string
   for (const total of totals) log(total);
   for (const v of groupVulnerabilities(vulnerabilities)) for (const target of v.targets.slice(0, 3)) {
     let line = 1;
-    try { line = findDependencyLine(await readFile(join(root, target), "utf8"), v.pkg, v.installed); } catch { /* target is not a readable file */ }
+    try { line = findDependencyLine(await readFile(join(root, target), "utf8"), v.pkg, v.installed, v.via?.[target]); } catch { /* target is not a readable file */ }
     const call = findVulnerableCall(v.pkg, target + " " + (audit.manager ?? ""), vulnerableSymbols(v.pkg, v.title ?? ""), depFiles);
     results.push({ruleId: (v.source === "osv" ? "osv-" : "") + v.id, message: v.id + " in " + v.pkg + " " + v.installed + (v.fixed ? ", fixed in " + v.fixed : ", no fix available") + (v.title ? ": " + v.title : "") +
       (call ? " [vulnerable function " + call.symbol + " called at " + call.path + ":" + call.line + "]" : ""),

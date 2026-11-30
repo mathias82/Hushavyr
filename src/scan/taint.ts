@@ -51,7 +51,6 @@ const GO_DECL = /^\s*func\s+(?:\([^)]*\)\s*)?[A-Za-z_]\w*\s*\([^)]*\)\s*(?:\([^)
 const PY_MUTATOR = /^(?:append|extend|insert|pop|update|setdefault|write|writelines|add|set)$/;
 const MUTATOR = /^(?:add|addAll|addElement|addFirst|addLast|append|insert|offer|push|put|putAll|putIfAbsent|set|setProperty|remove|clear|merge|compute\w*)$/;
 const CONTAINER = /^new\s+[\w$.]*(?:List|Map|Set|Vector|Stack|Queue|Deque)\s*(?:<[^()]*>)?\s*\(\s*\)$/;
-const MAX_FILES = 3000;
 /** A method or constructor head (Java, C#, Kotlin, JS/TS functions); calls end with ";" and control statements are excluded. */
 const DECL = /^\s*(?:@[\w.]+(?:\([^)]*\))?\s+)*(?:(?:public|private|protected|static|final|abstract|synchronized|native|default|override|async|internal|open|suspend)\s+)*(?:fun\s+|function\s*\*?\s*|func\s+|(?!(?:return|new|else|throw|await|yield|case|typeof|delete|if|for|while|switch|catch)\b)[\w$.]+(?:<[^()]*>)?(?:\[\s*\])*\s+)(?!(?:if|for|while|switch|catch|synchronized)\b)[A-Za-z_$][\w$]*\s*\([^;]*\)\s*(?:throws\s+[\w$.,\s]+?)?(?::\s*[\w$.<>[\]?, ]+)?\s*\{/;
 
@@ -696,7 +695,7 @@ export function taintFlows(files: readonly TaintFile[], rules?: TaintRules): Tai
   useTaintRules(rules);
   // Minified bundles (vendor libraries) define short, common names that would capture calls from the application's own code.
   const minified = (f: TaintFile) => /\.min\.[cm]?js$/i.test(f.path) || (JS.test(f.path) && f.text.length > 2000 && f.text.length / (f.text.split("\n").length) > 300);
-  const sources = files.slice(0, MAX_FILES).filter(f => f.text.length <= 200_000 && !minified(f)).map(f => PY.test(f.path) ? {path: f.path, text: pythonToBraces(f.text)} : f);
+  const sources = files.filter(f => f.text.length <= 200_000 && !minified(f)).map(f => PY.test(f.path) ? {path: f.path, text: pythonToBraces(f.text)} : f);
   const trees = new Map<string, JavaFile>(), others = new Map<string, SyntaxFile>();
   for (const f of sources) {
     const tree = /\.java$/i.test(f.path) ? cachedParse("java:" + f.path, f.text, () => parseJava(f.text)) : undefined;

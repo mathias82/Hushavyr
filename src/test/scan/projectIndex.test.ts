@@ -21,7 +21,7 @@ test("fingerprints are deterministic and content sensitive", () => {
 test("rejects malformed and oversized persisted indexes", () => {
   assert.deepEqual(parseIndex({path: "a", sha256: "x"}), []);
   assert.deepEqual(parseIndex([{path: "a", sha256: "x"}]), []);
-  assert.deepEqual(parseIndex(Array.from({length: 5001}, (_, i) => ({path: String(i), sha256: "a".repeat(64)}))), []);
+  assert.deepEqual(parseIndex(Array.from({length: 200_001}, (_, i) => ({path: String(i), sha256: "a".repeat(64)}))), []);
   assert.deepEqual(parseIndex([{path: "a", sha256: "a".repeat(64)}]), [{path: "a", sha256: "a".repeat(64)}]);
 });
 test("duplicate file entries fail closed", () => {

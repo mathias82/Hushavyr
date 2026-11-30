@@ -143,3 +143,25 @@ test("a team's own sources, sinks and sanitizers from .hushavyr/taint-rules.json
   assert.throws(() => parseTaintRules('{"sanitizers": ["("]}'), /sanitizers\[0\] is not a valid regular expression/);
   assert.throws(() => parseTaintRules('{"source": []}'), /source is not a known key/);
 });
+
+test("the worker thread returns the same flows as taintFlows, and [] when cancelled", async () => {
+  const {taintFlowsAsync} = await import("../../scan/taintAsync");
+  const files = [{path: "a.php", text: "<?php\nshell_exec('ping ' . $_POST['ip']);\n"}];
+  assert.deepEqual(await taintFlowsAsync(files, undefined), taintFlows(files));
+  const controller = new AbortController();
+  const running = taintFlowsAsync(files, undefined, controller.signal);
+  controller.abort();
+  assert.deepEqual(await running, []);
+  assert.deepEqual(await taintFlowsAsync(files, undefined), taintFlows(files), "a new worker replaces the terminated one");
+});
+
+test("cancelling one data-flow scan does not stop another scan using the same worker", async () => {
+  const {taintFlowsAsync} = await import("../../scan/taintAsync");
+  const files = [{path: "a.php", text: "<?php\nshell_exec('ping ' . $_POST['ip']);\n"}];
+  const controller = new AbortController();
+  const cancelled = taintFlowsAsync(files, undefined, controller.signal);
+  const other = taintFlowsAsync(files, undefined);
+  controller.abort();
+  assert.deepEqual(await cancelled, []);
+  assert.deepEqual(await other, taintFlows(files));
+});

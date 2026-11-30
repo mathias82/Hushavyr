@@ -19,7 +19,7 @@ export function diffIndex(current: FileFingerprint[], previous: FileFingerprint[
   return {changed, unchanged, removed: previous.filter(item => !seen.has(item.path)).map(item => item.path)};
 }
 export function parseIndex(value: unknown): FileFingerprint[] {
-  if (!Array.isArray(value) || value.length > 5000) return [];
+  if (!Array.isArray(value) || value.length > 200_000) return [];
   const valid = value.every(x => x && typeof x === "object" &&
     typeof x.path === "string" && x.path.length < 2048 &&
     typeof x.sha256 === "string" && /^[a-f0-9]{64}$/.test(x.sha256));

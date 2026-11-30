@@ -24,7 +24,7 @@ import {staticReview} from "../scan/staticReview";
 import {addDismissal, dismissalText, fingerprint, loadDismissals, loadTeamRules, withTeamRules} from "../scan/teamMemory";
 import {chatPrompt, chooseModel, COMMANDS, cveDbHint, completeCommand, diffLines, languageOf, mentionedFiles, movedLine, parseLine, replaceLines} from "./helpers";
 import {terminalSetup} from "./setup";
-import {downloadVulnDatabases, vulnDbsStale} from "../deps/vulnDbDownload";
+import {downloadVulnDatabases, vulnDbsState} from "../deps/vulnDbDownload";
 import {runScanner} from "../scan/externalScanners";
 import {branchCommits, branchExists, formatBranchCommits, formatBranches, listBranches, planPush, pushCurrent, switchBranch, validBranchName} from "../git/branches";
 import {commitChanges, isCommitRequest, pushBranch, wantsPush, createPullRequest, planPullRequest, prBody, secretsInChanges, checkReceipt} from "../git/pullRequest";
@@ -77,6 +77,7 @@ class Session {
   private exitArmed = false;
   private busy?: AbortController;
   private findings: Stored[] = [];
+  private dbUpdate?: Promise<void>;
   private history: {user: string; answer: string}[] = [];
   private lastChange?: {path: string; display: string; text: string; positions: {finding: Stored; line: number; stale?: boolean}[]};
   /** Title and description for the next /pr, from the last applied fix or verified proof. */
@@ -384,7 +385,7 @@ class Session {
     const changed = changedOnly ? new Set([...(await changedLineMap(abs, 5000)).keys()].map(path => join(abs, path))) : undefined;
     if (changed && !changed.size) { out(dim("No uncommitted changes in " + display + " (git diff HEAD and new files). Nothing to scan.")); return; }
     if (!(await stat(abs).catch(() => undefined))?.isDirectory()) throw new Error(display + " is not a folder.");
-    if (kind === "scan") await this.autoUpdateDb(abs);
+    const refreshDbs = kind === "scan" ? await this.autoUpdateDb(abs) : () => undefined;
     out(dim((kind === "scan" ? "Scanning " : kind === "secrets" ? "Looking for hardcoded secrets in " : "Security scan (no AI) of ") + display + " … nothing leaves this machine"));
     const lines: string[] = [];
     const results = await scanFolder(abs, RULES, line => { lines.push(line); out(dim("  " + line)); }, kind !== "scan");
@@ -397,11 +398,12 @@ class Session {
     this.printFindings();
     const hint = cveDbHint(lines);
     if (hint) out(yellow(hint));
+    refreshDbs();
   }
 
   private async dependencies(arg: string, signal: AbortSignal): Promise<void> {
     const {abs, display} = this.path(arg || ".");
-    await this.autoUpdateDb(abs, signal);
+    const refreshDbs = await this.autoUpdateDb(abs, signal);
     out(dim("Checking dependencies of " + display + " for CVEs with Trivy and OSV-Scanner (offline databases)…"));
     const {audit, vulnerabilities, totals} = await auditDependenciesWithOsv(abs, signal, true);
     for (const total of totals) out(dim("  " + total));
@@ -410,7 +412,7 @@ class Session {
     for (const v of groupVulnerabilities(vulnerabilities)) {
       const target = join(abs, v.targets[0] ?? "");
       let line = 1;
-      try { line = findDependencyLine(await readFile(target, "utf8"), v.pkg, v.installed); } catch { /* not a readable file */ }
+      try { line = findDependencyLine(await readFile(target, "utf8"), v.pkg, v.installed, v.via?.[v.targets[0] ?? ""]); } catch { /* not a readable file */ }
       const manifest = await resolveManifest(target);
       const plan = planDependencyFix(target, {id: v.id, pkg: v.pkg, installed: v.installed, fixed: v.fixed}, manifest.text, manifest.path);
       found.push({path: target, display: relative(this.cwd, target), line, level: /critical|high/i.test(v.severity) ? "error" : /medium/i.test(v.severity) ? "warning" : "note",
@@ -421,6 +423,7 @@ class Session {
     this.printFindings();
     const hint = audit.status === "missing" ? undefined : cveDbHint(totals);
     if (hint) out(yellow(hint));
+    refreshDbs();
   }
 
   private printFindings(): void {
@@ -1033,11 +1036,23 @@ class Session {
     else if (!failed.length) out(yellow("Neither Trivy nor OSV-Scanner is installed: type /setup."));
   }
 
-  private async autoUpdateDb(root: string, signal?: AbortSignal): Promise<void> {
-    if (!this.config.autoUpdateVulnDb || !await vulnDbsStale()) return;
-    out(dim("CVE databases are over a day old; updating first (/update-db auto off turns this off)…"));
-    const {failed} = await downloadVulnDatabases([root], signal);
-    if (failed.length) out(yellow(failed.join(", ") + " database update failed; scanning with the existing data."));
+  /** Waits only for a first download; a stale database is scanned as is and refreshed by the returned callback, after the scan. */
+  private async autoUpdateDb(root: string, signal?: AbortSignal): Promise<() => void> {
+    const later = (): void => undefined;
+    if (!this.config.autoUpdateVulnDb) return later;
+    if (this.dbUpdate) await this.dbUpdate;
+    const state = await vulnDbsState();
+    if (state === "missing") {
+      out(dim("No CVE database yet; downloading it first (/update-db auto off turns this off)…"));
+      const {failed} = await downloadVulnDatabases([root], signal);
+      if (failed.length) out(yellow(failed.join(", ") + " database update failed; scanning with the existing data."));
+    }
+    return state !== "stale" ? later : () => {
+      out(dim("CVE databases are over a day old; updating in the background for the next scan…"));
+      this.dbUpdate ??= downloadVulnDatabases([root]).then(({failed}) => {
+        if (failed.length) out(yellow(failed.join(", ") + " database update failed; the next scan uses the existing data."));
+      }, () => undefined).finally(() => { this.dbUpdate = undefined; });
+    };
   }
 
   private async setup(signal: AbortSignal): Promise<void> {

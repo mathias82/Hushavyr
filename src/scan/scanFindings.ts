@@ -4,7 +4,8 @@ import {dependencyFix, findDependencyLine, groupVulnerabilities, GroupedVulnerab
 import {readFile} from "node:fs/promises";
 import {auditDependenciesWithOsv} from "./codeScanners";
 import {join} from "node:path";
-import {flowSeverity, flowTitle, loadTaintRules, taintFlows, TaintFile, TaintFlow, TaintRules} from "./taint";
+import {taintFlowsAsync} from "./taintAsync";
+import {flowSeverity, flowTitle, loadTaintRules, TaintFile, TaintFlow, TaintRules} from "./taint";
 import {collectImports, findVulnerableCall, reachability, vulnerableSymbols} from "./reachability";
 import {scanSecurity} from "./securityRules";
 import * as vscode from "vscode";
@@ -20,10 +21,11 @@ export async function dependencyRowInfo(root: vscode.Uri, v: GroupedVulnerabilit
   };
   if (!target) return {link: ""};
   const lockText = await text(target);
-  const line = lockText ? findDependencyLine(lockText, v.pkg, v.installed) : 1;
+  const via = v.via?.[target];
+  const line = lockText ? findDependencyLine(lockText, v.pkg, v.installed, via) : 1;
   const manifest = manifestFor(target);
   const fix = dependencyFix(target, v.pkg, v.installed, v.fixed, isDirectDependency(manifest === target ? lockText : await text(manifest), v.pkg));
-  return {link: findingLink(vscode.Uri.joinPath(root, ...target.split(/[\\/]/)), line, target + ":" + line), fix};
+  return {link: findingLink(vscode.Uri.joinPath(root, ...target.split(/[\\/]/)), line, target + ":" + line + (via && line > 1 ? " (via " + via.split(":").pop() + ")" : "")), fix};
 }
 
 export function findingLink(uri: vscode.Uri, line: number, label: string): string {
@@ -89,7 +91,8 @@ export async function deterministicForScan(context: vscode.ExtensionContext, fil
     }
   }
   if (rules) stream.markdown("\n");
-  const flows = token.isCancellationRequested ? [] : taintFlows(taintFiles, await workspaceTaintRules(stream));
+  if (!token.isCancellationRequested) stream.markdown("**Cross-file data flow:** analysing " + taintFiles.length + " files…\n\n");
+  const flows = token.isCancellationRequested ? [] : await taintFlowsAsync(taintFiles, await workspaceTaintRules(stream), signal);
   streamFlows(flows, uriOf, stream);
   const totals = ["built-in rules: " + rules, "data flows: " + flows.length];
   for (const folder of vscode.workspace.workspaceFolders ?? []) {

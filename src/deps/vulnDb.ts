@@ -2,10 +2,13 @@
 import * as vscode from "vscode";
 import {dbIsStale, formatDbAge, trivyDbAgeHours} from "./dependencyAudit";
 import {osvDbAgeHours} from "../scan/codeScanners";
-import {downloadVulnDatabases, vulnDbsStale} from "./vulnDbDownload";
+import {downloadVulnDatabases, vulnDbsState} from "./vulnDbDownload";
 
 export const UPDATE_VULN_DBS = "aiPrivacyRouter.updateVulnDbs";
 let prompted = false;
+let updating: Promise<boolean> | undefined;
+const autoUpdate = () => vscode.workspace.getConfiguration("aiPrivacyRouter").get<boolean>("autoUpdateVulnDb", false);
+const update = () => updating ??= updateVulnerabilityDatabases(true).finally(() => { updating = undefined; });
 
 export async function vulnDbAges(): Promise<{trivy?: number; osv?: number}> {
   return {trivy: await trivyDbAgeHours(), osv: await osvDbAgeHours()};
@@ -40,16 +43,24 @@ export async function updateVulnerabilityDatabases(consented = false): Promise<b
   return done.length > 0;
 }
 
-/** Before a dependency audit: update silently when autoUpdateVulnDb is on and a database is over a day old. */
-export async function autoUpdateIfStale(): Promise<void> {
-  if (!vscode.workspace.getConfiguration("aiPrivacyRouter").get<boolean>("autoUpdateVulnDb", false)) return;
-  if (await vulnDbsStale()) await updateVulnerabilityDatabases(true);
+/**
+ * Before a dependency audit, when autoUpdateVulnDb is on. Waits only for a first download (no database yet) or one already
+ * running; a stale database is used as is and refreshed by the returned callback, called after the offline audit so the
+ * audit never reads a database that is being replaced.
+ */
+export async function autoUpdateIfStale(): Promise<() => void> {
+  const later = (): void => undefined;
+  if (!autoUpdate()) return later;
+  if (updating) await updating;
+  const state = await vulnDbsState();
+  if (state === "missing") await update();
+  return state === "stale" ? () => void update() : later;
 }
 
 /** After a dependency audit: offer an update once per session when a database is over a day old. */
 export function offerUpdateIfStale(ages: {trivy?: number; osv?: number}, tools: {trivy: boolean; osv: boolean}): void {
   const stale = (tools.trivy && dbIsStale(ages.trivy)) || (tools.osv && dbIsStale(ages.osv));
-  if (!stale || prompted) return;
+  if (!stale || prompted || autoUpdate()) return;
   prompted = true;
   void vscode.window.showWarningMessage("Hushavyr: a CVE database is over a day old, so vulnerabilities published since then are missing.", "Update now", "Always update daily")
     .then(async choice => {

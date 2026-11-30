@@ -2,11 +2,37 @@ import {join} from "node:path";
 import {access,mkdtemp,open,readFile,readdir,rm,writeFile} from "node:fs/promises";
 import {homedir,tmpdir} from "node:os";
 import {exec} from "../util/exec";
-export interface DependencyVulnerability {id:string;pkg:string;installed:string;fixed?:string;severity:string;title:string;target:string;source?:"osv"}
+/** via: the direct dependency of the manifest that brings in a transitive package (from Trivy's dependency graph). */
+export interface DependencyVulnerability {id:string;pkg:string;installed:string;fixed?:string;severity:string;title:string;target:string;source?:"osv";via?:string}
 export interface DependencyAudit {status:"ok"|"missing"|"failed"|"unsupported";manager?:string;findings:number;note:string;vulnerabilities?:DependencyVulnerability[]}
 const SEVERITY_ORDER=["CRITICAL","HIGH","MEDIUM","LOW","UNKNOWN"];
 /** Scanner output is untrusted: keep short printable text only. */
 const clean=(value:unknown,max:number):string=>typeof value==="string"?value.replace(/[^\x20-\x7E]/g," ").replace(/\s+/g," ").trim().slice(0,max):"";
+/** From Trivy's package list (--list-all-pkgs): the nearest direct dependency that pulls in a transitive package. */
+function directParent(packages:unknown):(id:string)=>string|undefined{
+ if(!Array.isArray(packages))return ()=>undefined;
+ const byId=new Map<string,{name:string;direct:boolean}>(),parents=new Map<string,string[]>();
+ for(const p of packages as Record<string,unknown>[]){
+  if(typeof p?.ID!=="string")continue;
+  byId.set(p.ID,{name:clean(p.Name,120),direct:p.Relationship==="direct"});
+  if(Array.isArray(p.DependsOn))for(const child of p.DependsOn)if(typeof child==="string")parents.set(child,[...(parents.get(child)??[]),p.ID]);
+ }
+ return id=>{
+  if(byId.get(id)?.direct!==false)return undefined;
+  const seen=new Set([id]);let level=[id];
+  // Breadth-first, so the shortest chain wins.
+  while(level.length){
+   const next:string[]=[];
+   for(const node of level)for(const parent of parents.get(node)??[]){
+    if(seen.has(parent))continue;seen.add(parent);
+    const info=byId.get(parent);if(info?.direct)return info.name||undefined;
+    next.push(parent);
+   }
+   level=next;
+  }
+  return undefined;
+ };
+}
 /** Extracts CVE rows from Trivy JSON, worst severity first. */
 export function parseTrivyVulnerabilities(parsed:unknown):DependencyVulnerability[]{
  const rows=(parsed as {Results?:unknown[]})?.Results;if(!Array.isArray(rows))return [];
@@ -14,10 +40,12 @@ export function parseTrivyVulnerabilities(parsed:unknown):DependencyVulnerabilit
  for(const row of rows){
   const target=clean((row as {Target?:unknown})?.Target,120);
   const vulns=(row as {Vulnerabilities?:unknown[]})?.Vulnerabilities;if(!Array.isArray(vulns))continue;
+  const via=directParent((row as {Packages?:unknown})?.Packages);
   for(const v of vulns as Record<string,unknown>[]){
    const id=clean(v?.VulnerabilityID,40);if(!id)continue;
    const severity=clean(v.Severity,10).toUpperCase()||"UNKNOWN";
-   found.push({id,pkg:clean(v.PkgName,120),installed:clean(v.InstalledVersion,40),fixed:clean(v.FixedVersion,80)||undefined,severity,title:clean(v.Title,140),target});
+   const parent=typeof v.PkgID==="string"?via(v.PkgID):undefined;
+   found.push({id,pkg:clean(v.PkgName,120),installed:clean(v.InstalledVersion,40),fixed:clean(v.FixedVersion,80)||undefined,severity,title:clean(v.Title,140),target,...(parent?{via:parent}:{})});
   }
  }
  const rank=(s:string)=>{const i=SEVERITY_ORDER.indexOf(s);return i<0?SEVERITY_ORDER.length:i};
@@ -110,8 +138,8 @@ async function auditManifests(root:string,signal?:AbortSignal):Promise<Dependenc
  const lockHint="package.json has no lockfile; run npm install --package-lock-only so npm packages can be checked";
  if(!manager)return {status:"unsupported",findings:0,note:npmWithoutLock?lockHint:"No supported dependency manifest found"};
  try{
-  const {stdout}=await exec("trivy",["fs","--offline-scan","--skip-db-update","--skip-java-db-update","--scanners","vuln","--format","json","--quiet","."],{
-   cwd:root,timeout:120000,maxBuffer:8*1024*1024,windowsHide:true,signal,
+  const {stdout}=await exec("trivy",["fs","--offline-scan","--skip-db-update","--skip-java-db-update","--scanners","vuln","--list-all-pkgs","--format","json","--quiet","."],{
+   cwd:root,timeout:120000,maxBuffer:128*1024*1024,windowsHide:true,signal,
    env:{...process.env,TRIVY_DISABLE_VEX_NOTICE:"true"}
   });
   let parsed:unknown;try{parsed=JSON.parse(stdout)}catch{return {status:"failed",manager,findings:0,note:"Scanner output invalid or local vulnerability database unavailable"}}
@@ -127,20 +155,25 @@ async function auditManifests(root:string,signal?:AbortSignal):Promise<Dependenc
  }
 }
 
-export interface GroupedVulnerability extends Omit<DependencyVulnerability,"target"> {targets:string[]}
+export interface GroupedVulnerability extends Omit<DependencyVulnerability,"target"|"via"> {targets:string[];via?:Record<string,string>}
 /** One row per CVE and package version; the same vulnerability in parent and module POMs is listed once. */
 export function groupVulnerabilities(list:readonly DependencyVulnerability[]):GroupedVulnerability[]{
  const groups=new Map<string,GroupedVulnerability>();
  for(const v of list){
   const key=[v.id,v.pkg,v.installed].join("|");
   const existing=groups.get(key);
-  if(!existing){const {target,...rest}=v;groups.set(key,{...rest,targets:target?[target]:[]})}
-  else if(v.target&&!existing.targets.includes(v.target))existing.targets.push(v.target);
+  const via=v.target&&v.via?{[v.target]:v.via}:undefined;
+  if(!existing){const {target,via:_,...rest}=v;groups.set(key,{...rest,targets:target?[target]:[],...(via?{via}:{})})}
+  else if(v.target&&!existing.targets.includes(v.target)){existing.targets.push(v.target);if(via)existing.via={...existing.via,...via}}
  }
  return [...groups.values()];
 }
-/** 1-based line of the dependency declaration in a manifest, or 1 when it is only inherited (BOM, parent). */
-export function findDependencyLine(text:string,pkg:string,installed?:string):number{
+/** 1-based line of the dependency declaration in a manifest; for a transitive package not declared there, the line of the
+ * direct dependency that brings it in (via); 1 when neither is found (inherited from a BOM or parent). */
+export function findDependencyLine(text:string,pkg:string,installed?:string,via?:string):number{
+ return declarationLine(text,pkg,installed)||(via?declarationLine(text,via):0)||1;
+}
+function declarationLine(text:string,pkg:string,installed?:string):number{
  const artifact=pkg.includes(":")?pkg.split(":").pop()!:pkg;
  const escaped=artifact.replace(/[.*+?^${}()|[\]]/g,"\\$&");
  const patterns=[new RegExp("<artifactId>\\s*"+escaped+"\\s*</artifactId>"),new RegExp("[\"']"+escaped+"[\"']"),new RegExp("^\\s*"+escaped+"(?:\\s|[=<>~!;]|$)","i")];
@@ -148,7 +181,7 @@ export function findDependencyLine(text:string,pkg:string,installed?:string):num
  const esc=(v:string)=>v.replace(/[.*+?^${}()|[\]]/g,"\\$&");
  if(installed){const stem=artifact.split(/[-_.]/)[0];if(stem.length>2)patterns.push(new RegExp("<[\\w.-]*"+esc(stem)+"[\\w.-]*>\\s*"+esc(installed)+"\\s*</"))}
  for(const pattern of patterns){const i=lines.findIndex(l=>pattern.test(l));if(i>=0)return i+1}
- return 1;
+ return 0;
 }
 
 /** Trivy can list several fixed versions; prefer one in the installed major line (smallest upgrade risk). */
