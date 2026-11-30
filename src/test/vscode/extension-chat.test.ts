@@ -262,6 +262,34 @@ test("Chat finds code by name in the workspace folder: /find with a typo, and a 
   } finally { fake.workspace.workspaceFolders = undefined; }
 });
 
+test("Chat /explain finds a file by name anywhere in the folder; a typo asks first, and the project phrase gets an overview", async () => {
+  const {mkdtempSync, mkdirSync, writeFileSync} = require("node:fs") as typeof import("node:fs");
+  const root = mkdtempSync(require("node:path").join(require("node:os").tmpdir(), "hush-chat-file-"));
+  mkdirSync(root + "/scripts", {recursive: true});
+  writeFileSync(root + "/scripts/verify-context.sh", "#!/bin/sh\necho checking-context\n");
+  writeFileSync(root + "/README.md", "# Kit\nA context kit.\n");
+  const asked: string[] = [];
+  const saved = fake.window.showInformationMessage;
+  let answer: string | undefined = "Yes";
+  fake.window.showInformationMessage = (async (message: string) => { asked.push(message); return answer; }) as any;
+  fake.workspace.workspaceFolders = [{uri: new Uri("file://" + root), name: "kit"}];
+  const sent = (r: Awaited<ReturnType<typeof chat>>) => r.requests.map(x => x.payload?.prompt ?? "").join("\n");
+  try {
+    const exact = await chat({}, ["It checks."], "verify-context.sh", [], "explain");
+    assert.match(exact.output, /Using `scripts\/verify-context\.sh`/);
+    assert.ok(sent(exact).includes("echo checking-context"));
+    assert.equal(asked.length, 0, "an exact name needs no confirmation");
+    const typo = await chat({}, ["It checks."], "verfy-context", [], "explain");
+    assert.deepEqual(asked, ["Did you mean scripts/verify-context.sh?"]);
+    assert.ok(sent(typo).includes("echo checking-context"));
+    answer = undefined;
+    const declined = await chat({}, ["?"], "verfy-context", [], "explain");
+    assert.ok(!sent(declined).includes("echo checking-context"), "a declined guess sends nothing from the file");
+    const project = await chat({}, ["A kit."], "the project", [], "explain");
+    assert.match(project.output, /local overview of `kit`/);
+  } finally { fake.window.showInformationMessage = saved; fake.workspace.workspaceFolders = undefined; }
+});
+
 test("chat /pr without a title: the local model writes the commit message and PR text; Edit text changes it before the commit", async () => {
   const {mkdtempSync, writeFileSync} = require("node:fs") as typeof import("node:fs");
   const {execFileSync} = require("node:child_process") as typeof import("node:child_process");

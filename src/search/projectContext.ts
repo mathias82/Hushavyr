@@ -13,6 +13,10 @@ const LANGUAGE: Record<string, string> = {java: "Java", kt: "Kotlin", kts: "Kotl
   cjs: "JavaScript", py: "Python", go: "Go", cs: "C#", php: "PHP", rb: "Ruby", rs: "Rust", swift: "Swift", scala: "Scala", groovy: "Groovy", c: "C", cc: "C++", cpp: "C++", h: "C/C++", hpp: "C++"};
 
 /** "describe the project", "what does this app do", "τι κάνει το project", "αρχιτεκτονική"… */
+export function isWholeProject(arg: string): boolean {
+  return /^(?:\.\/?|(?:the |this |my |whole |entire )*(?:folder|project|repo(?:sitory)?|directory|dir|code ?base|app(?:lication)?|workspace)|(?:ο |το |τον |αυτό το |αυτόν τον )?(?:φάκελος|φάκελο|φακελο|project|έργο|εργο|πρότζεκτ))?$/i.test(arg.trim());
+}
+
 export function isProjectQuestion(text: string): boolean {
   return /\b(?:project|repo(?:sitory)?|code ?base|application|app|architecture|structure|overview|modules?)\b|project|έργο|εφαρμογ|αρχιτεκτονικ|δομή|δομη|πρότζεκτ|προτζεκτ|κώδικα? μας/i.test(text) &&
     /\b(?:describe|explain|summar|overview|what|how|tell|architecture|structure)\w*|περίγραψ|περιγραψ|εξήγ|εξηγ|τι |πώς|πως|πες|συνοψ|αρχιτεκτονικ|δομ/i.test(text);

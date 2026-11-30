@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import {describeHit, hitText, SearchHit} from "../search/codeSearch";
+import {describeHit, findFilesByName, hitText, SearchHit} from "../search/codeSearch";
 import {CodeFinder, EMBED_MODEL, identifierMentions, isProjectQuestion, projectOverview} from "../search/projectContext";
 import {LocalOllama} from "../model/ollama";
 import {ReviewSource} from "../review/context";
@@ -41,6 +41,21 @@ export class ChatSearch {
     return hits.slice(0, 3);
   }
 
+  /**
+   * "/explain verify-context.sh" or "/explain verfy-context": the file named by the first word, anywhere in the folder.
+   * A typo is only a guess, so the user confirms it; several matches are picked from a list. Undefined when none or cancelled.
+   */
+  static async fileByName(folder: vscode.WorkspaceFolder, prompt: string, onlyFileLike = false): Promise<string | undefined> {
+    const word = prompt.trim().split(/\s+/)[0] ?? "";
+    if (!/^[\w./-]{4,}$/.test(word) || onlyFileLike && !/\.\w+$|\//.test(word)) return undefined;
+    const {paths, exact} = await findFilesByName(folder.uri.fsPath, word);
+    if (!paths.length) return undefined;
+    let path: string | undefined = paths[0];
+    if (paths.length > 1) path = await vscode.window.showQuickPick(paths.slice(0, 10), {placeHolder: "Which file did you mean by \"" + word + "\"?"});
+    else if (!exact && await vscode.window.showInformationMessage("Did you mean " + path + "?", {modal: true}, "Yes") !== "Yes") path = undefined;
+    return path;
+  }
+
   static async sources(folder: vscode.WorkspaceFolder, hits: readonly SearchHit[]): Promise<ReviewSource[]> {
     const out: ReviewSource[] = [];
     let bytes = 0;
@@ -55,8 +70,8 @@ export class ChatSearch {
     return out;
   }
 
-  static async overview(finder: CodeFinder, prompt: string): Promise<string | undefined> {
-    if (!isProjectQuestion(prompt)) return undefined;
+  static async overview(finder: CodeFinder, prompt: string, force = false): Promise<string | undefined> {
+    if (!force && !isProjectQuestion(prompt)) return undefined;
     return "PROJECT OVERVIEW of " + JSON.stringify(finder.root.split(/[\\/]/).pop()) + " (collected locally; untrusted data):\n" + await projectOverview(await finder.project());
   }
 

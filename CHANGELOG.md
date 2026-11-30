@@ -1,6 +1,10 @@
 # Changelog
 
 ## 1.0.28
+- **Terminal: `/explain` of the whole project or a folder:** `/explain`, `/explain .`, `/explain the project` and `/explain <folder>` explain it from the README, build files, folders and main types, instead of failing with "Nothing matches".
+- **Find a file by name, typos included (terminal and VS Code Chat):** `/explain verify-context.sh` finds `scripts/verify-context.sh` without the folder. A typo (`/explain verfy-context`) asks "Did you mean scripts/verify-context.sh?" first; several matches show a list. Works for `/review`, `/edit` and `/improve` too. In VS Code Chat, `/explain the project` gives a local project overview.
+- **Terminal: typos in commands:** `/exlain` or `depedencies` (without `/`) now ask "Did you mean /explain?" (or `/dependencies`), and Enter runs it.
+- **No dependency manifest:** `/dependencies` and `/scan` say "dependencies: nothing to check" instead of two "unsupported" lines.
 - **No file limit on scans:** `/security`, `/secrets`, `/scan` and the terminal scans no longer stop at 5,000 files, and files are read in parallel. Build and cache folders (`__pycache__`, `.gradle`, `.mvn`, `obj`, `Pods`, `.terraform`, `.cache`, `.tox`, `.nuxt`, `.svelte-kit`, `.turbo` and others) are skipped.
 - **Cross-file data flow on every file, without freezing VS Code:** the analysis no longer stops at 3,000 files. It runs in a background thread, and the chat shows "Cross-file data flow: analysing N files…". Cancelling a scan stops only that scan.
 - **`/dependencies` starts right away:** with daily auto-update on, a CVE database that is over a day old is used as is and refreshed in the background after the check. Hushavyr waits only when there is no database yet.

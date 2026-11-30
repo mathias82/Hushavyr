@@ -455,3 +455,33 @@ test("hushavyr /test runs the project's tests only after y, says when there is n
   assert.match(ran, /Running npm test[\s\S]*passed/);
   await readFile(join(dir, "ran"));
 });
+
+test("hushavyr: a mistyped command asks what was meant, and /explain of the project or a folder reads the project overview", async () => {
+  const {server, endpoint, prompts} = await fakeOllama();
+  try {
+    const dir = await mkdtemp(join(tmpdir(), "hushavyr-repl-"));
+    await mkdir(join(dir, "lib"));
+    await writeFile(join(dir, "README.md"), "# Bookshop\nSells books.\n");
+    await writeFile(join(dir, "lib", "books.js"), BOOKS);
+    await mkdir(join(dir, "scripts"));
+    await writeFile(join(dir, "scripts", "verify-context.sh"), "#!/bin/sh\necho ok\n");
+    const output = await session(dir, endpoint, ["/exlain the project", "y", "/explain lib", "secrest", "y", "/nope", "/explain books.js", "/explain bokos.js", "y", "/explain verfy-context", "n", "/exit"]);
+    assert.match(output, /\nUsing lib\/books\.js\n[\s\S]*Did you mean lib\/books\.js\? \[Y\/n\] y\nUsing lib\/books\.js/);
+    assert.match(output, /Did you mean scripts\/verify-context\.sh\? \[Y\/n\] n\n(?!Using)/);
+    assert.ok(prompts.some(p => p.includes("lib/books.js") && p.includes("SELECT * FROM books")), "the file found by name is the context");
+    assert.match(output, /Unknown command \/exlain\. Did you mean \/explain\? \[Y\/n\] y/);
+    assert.match(output, /Reading the overview of [^\n]+ \(README/);
+    assert.ok(prompts.some(p => p.includes("PROJECT OVERVIEW") && p.includes("Sells books.")), "the project overview is the context");
+    assert.match(output, /Reading the overview of lib /);
+    assert.match(output, /Did you mean \/secrets\? \[Y\/n\] y[\s\S]*Looking for hardcoded secrets/);
+    assert.match(output, /Unknown command \/nope\. Type \/help/);
+    assert.doesNotMatch(output, /Nothing in .* matches/);
+  } finally { server.close(); }
+});
+
+test("dependencies with no manifest say there is nothing to check", async () => {
+  const {auditDependenciesWithOsv} = await import("../../scan/codeScanners");
+  const dir = await mkdtemp(join(tmpdir(), "hushavyr-nodeps-"));
+  const {totals} = await auditDependenciesWithOsv(dir);
+  assert.deepEqual(totals, ["dependencies: nothing to check (No supported dependency manifest found)"]);
+});

@@ -307,6 +307,8 @@ export async function auditDependenciesWithOsv(root: string, signal?: AbortSigna
   const osv: OsvScan = audit.status === "unsupported" ? {status: "unsupported", vulnerabilities: []} : await runOsvScanner(root, signal, large);
   const vulnerabilities = mergeOsv(audit.vulnerabilities ?? [], osv.vulnerabilities);
   const added = vulnerabilities.length - (audit.vulnerabilities ?? []).length;
+  // No manifest or lockfile: say so once instead of two puzzling "unsupported" lines.
+  if (audit.status === "unsupported") return {audit, osv, vulnerabilities, totals: ["dependencies: nothing to check (" + audit.note + ")"]};
   return {audit, osv, vulnerabilities, totals: ["trivy: " + audit.status + " (" + audit.findings + " vulnerabilities)",
     "osv-scanner: " + (osv.reason === "db-missing" ? "no offline database" : osv.status) + " (" + added + " additional vulnerabilities)"]};
 }

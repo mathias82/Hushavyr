@@ -1,11 +1,13 @@
 /** Pure helpers for the hushavyr terminal: command parsing, model choice, diffs and edits. No I/O. */
 import {chooseModel} from "../model/model";
+import {similarity} from "../search/codeSearch";
+export {isWholeProject} from "../search/projectContext";
 
 /** `examples`: every form of the command with what it does, shown by /help. */
 export interface TerminalCommand {name: string; usage: string; help: string; examples?: readonly string[]}
 export const COMMANDS: readonly TerminalCommand[] = [
   {name: "review", usage: "/review <file|name|folder|diff>", help: "Local AI review of a file, class or method (name or description): bugs and security issues, with static rules (a folder runs /scan; diff reviews only the methods you changed)", examples: ["/review src/Order.java   review a file", "/review OrderService.total   a class or method by name (typos allowed)", "/review \"where we charge the card\"   by description", "/review src/   a folder runs /scan", "/review diff   only the methods you changed since the last commit"]},
-  {name: "explain", usage: "/explain <file|name|N> [question]", help: "Explain a file, class or method, or finding N from the last report", examples: ["/explain src/app.ts   a file", "/explain OrderService why is total wrong?   a class or method, with a question", "/explain 2   finding 2 of the last report"]},
+  {name: "explain", usage: "/explain [file|folder|name|N] [question]", help: "Explain the project, a folder, a file, a class or method, or finding N from the last report", examples: ["/explain   the whole project (also: /explain the project)", "/explain scripts   a folder", "/explain src/app.ts   a file", "/explain OrderService why is total wrong?   a class or method, with a question", "/explain 2   finding 2 of the last report"]},
   {name: "fix", usage: "/fix <N>", help: "Fix finding N with local AI: shows a diff, changes the file only after you approve", examples: ["/fix 2   fix finding 2: diff, then y/N"]},
   {name: "improve", usage: "/improve <file|name> [focus]", help: "Let local AI improve a file, class or method (bugs, edge cases, leaks, clarity): shows a diff, changes it only after you approve", examples: ["/improve OrderService.total", "/improve src/app.ts error handling   with a focus"]},
   {name: "edit", usage: "/edit <file|name> <request>", help: "Change a file, class or method as you ask (OrderService.total, typos allowed): shows a diff, changes it only after you approve", examples: ["/edit OrderService.total round to 2 decimals", "/edit src/app.ts add input validation"]},
@@ -55,6 +57,20 @@ export function parseLine(line: string): {command?: string; rest: string} {
 }
 
 /** Command names that start with the typed prefix, for Tab completion. */
+/** The command a typo most likely means ("depedencies" -> "dependencies", "exlain" -> "explain"), or undefined. */
+export function closestCommand(word: string, min = 0.8): string | undefined {
+  const w = word.replace(/^\//, "").toLowerCase();
+  if (w.length < 3 || !/^[a-z-]+$/.test(w)) return undefined;
+  let best: {name: string; score: number} | undefined;
+  for (const c of COMMANDS) {
+    const score = similarity(w, c.name);
+    if (score >= min && (!best || score > best.score)) best = {name: c.name, score};
+  }
+  return best?.name;
+}
+
+/** "/explain", "/explain ." or "/explain the folder": the request is about the whole project, not a file. */
+
 export function completeCommand(line: string): string[] {
   if (!/^\/[a-z-]*$/i.test(line)) return [];
   return COMMANDS.map(c => "/" + c.name).filter(c => c.startsWith(line.toLowerCase()));

@@ -33,6 +33,36 @@ export async function listSourceFiles(root: string, limit = 8000): Promise<strin
   return found;
 }
 
+/**
+ * Files anywhere under root whose name is the given one ("verify-context.sh" finds scripts/verify-context.sh), or ends with the
+ * given partial path; when none match exactly, file names within a typo. Any file type; build output and dependencies skipped.
+ */
+export async function findFilesByName(root: string, name: string, limit = 100_000): Promise<{paths: string[]; exact: boolean}> {
+  const wanted = name.replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase();
+  const base = wanted.split("/").pop()!;
+  const exact: string[] = [], close: {path: string; score: number}[] = [];
+  let seen = 0;
+  const walk = async (dir: string): Promise<void> => {
+    const entries = await readdir(dir, {withFileTypes: true}).catch(() => []);
+    entries.sort((a, b) => a.name.localeCompare(b.name));
+    for (const e of entries) {
+      if (++seen > limit) return;
+      // bin/ holds scripts in many projects, so unlike the symbol index it is searched here.
+      if (e.isDirectory()) { if ((e.name === "bin" || !SKIP.has(e.name)) && !e.name.startsWith(".")) await walk(join(dir, e.name)); continue; }
+      if (!e.isFile()) continue;
+      const path = relative(root, join(dir, e.name)).split(sep).join("/");
+      const lower = path.toLowerCase();
+      if (lower === wanted || lower.endsWith("/" + wanted)) exact.push(path);
+      else if (!wanted.includes("/")) {
+        const score = Math.max(similarity(base, e.name), similarity(base, e.name.replace(/\.[^.]+$/, "")));
+        if (score >= 0.85) close.push({path, score});
+      }
+    }
+  };
+  await walk(root);
+  return exact.length ? {paths: exact, exact: true} : {paths: close.sort((a, b) => b.score - a.score).map(c => c.path), exact: false};
+}
+
 const KEYWORDS = new Set(["if", "for", "while", "switch", "catch", "return", "new", "else", "throw", "function", "do", "try", "synchronized", "using", "lock",
   "foreach", "when", "match", "await", "yield", "typeof", "sizeof", "super", "this", "assert", "print", "elif", "with", "except", "not", "and", "or", "in"]);
 const CLASS_DECL = /^\s*(?:(?:export|default|public|private|protected|internal|static|final|abstract|sealed|partial|open|data|inner|readonly|declare)\s+)*(?:class|interface|enum|record|struct|trait|object)\s+([A-Za-z_$][\w$]*)/;

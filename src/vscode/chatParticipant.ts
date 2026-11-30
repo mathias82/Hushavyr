@@ -37,7 +37,7 @@ import {formatTestReceipt} from "../fix/regression";
 import {runWorkspaceTests} from "./localCommands";
 import {ChatSearch} from "./chatSearch";
 import {describeHit, SearchHit} from "../search/codeSearch";
-import {looksLikeCodeQuestion} from "../search/projectContext";
+import {looksLikeCodeQuestion, isWholeProject} from "../search/projectContext";
 
 const reviewCache = new ResultCache<ReviewResult>();
 const CODE_GLOB = "**/*.{java,kt,py,js,jsx,mjs,cjs,ts,tsx,go,cs,rb,php}";
@@ -101,6 +101,8 @@ export function registerChatParticipant(context: vscode.ExtensionContext, review
     // "/edit OrderService.place add checks": the named method or class, found in the workspace (typos allowed).
     const folder = !uri && search.folder(lastCodeEditor?.document.uri);
     const hit = folder ? (await ChatSearch.named(search.finder(folder), request.prompt).catch(() => []))[0] : undefined;
+    const named = folder && !hit ? await ChatSearch.fileByName(folder, request.prompt, true).catch(() => undefined) : undefined;
+    if (folder && named) uri = vscode.Uri.joinPath(folder.uri, named);
     if (folder && hit) {
       uri = vscode.Uri.joinPath(folder.uri, hit.path);
       const doc = await vscode.workspace.openTextDocument(uri);
@@ -429,7 +431,9 @@ export function registerChatParticipant(context: vscode.ExtensionContext, review
     const searchFolder = attachments.length === 0 && request.command !== "review-changes" ? search.folder(lastCodeEditor?.document.uri) : undefined;
     if (searchFolder) {
       const finder = search.finder(searchFolder);
-      const overview = !request.command ? await ChatSearch.overview(finder, instruction).catch(() => undefined) : undefined;
+      // "/explain the project" or "/explain ." (a bare /explain still explains the open file).
+      const wholeProject = request.command === "explain" && instruction.trim() !== "" && isWholeProject(instruction);
+      const overview = !request.command || wholeProject ? await ChatSearch.overview(finder, instruction, wholeProject).catch(() => undefined) : undefined;
       if (overview) {
         projectNote = overview;
         stream.markdown("_Using a local overview of `" + searchFolder.name + "` (README, build files, folders, main types)._\n\n");
@@ -438,6 +442,13 @@ export function registerChatParticipant(context: vscode.ExtensionContext, review
         if (hits.length) {
           attachments.push(...await ChatSearch.sources(searchFolder, hits));
           stream.markdown("_Using " + hits.map(h => "`" + hitName(h) + "`").join(", ") + " from `" + searchFolder.name + "`._\n\n");
+        } else if (request.command === "explain" || request.command === "review") {
+          // A file named without its folder, or with a typo ("verfy-context").
+          const file = await ChatSearch.fileByName(searchFolder, instruction).catch(() => undefined);
+          if (file) {
+            attachments.push(...await ChatSearch.sources(searchFolder, [{path: file, name: "", container: "", kind: "class", line: 1, endLine: 0, signature: "", score: 1, via: "name"}]));
+            stream.markdown("_Using `" + file + "`._\n\n");
+          }
         }
       }
     }
