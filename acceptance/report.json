@@ -1,0 +1,168 @@
+{
+ "version": "1.0.29",
+ "sourceHash": "fc8d3cab4de47c15832a0d6f4a761a38842574d4437dd154cf476728887300d1",
+ "dirty": false,
+ "full": true,
+ "model": "qwen2.5-coder:14b",
+ "date": "2026-12-01T10:14:10.577Z",
+ "passed": true,
+ "summary": [
+  {
+   "channel": "chat",
+   "target": "csharp",
+   "ok": 43,
+   "total": 43
+  },
+  {
+   "channel": "chat",
+   "target": "csharp (el)",
+   "ok": 43,
+   "total": 43
+  },
+  {
+   "channel": "chat",
+   "target": "go",
+   "ok": 43,
+   "total": 43
+  },
+  {
+   "channel": "chat",
+   "target": "go (el)",
+   "ok": 43,
+   "total": 43
+  },
+  {
+   "channel": "chat",
+   "target": "java",
+   "ok": 43,
+   "total": 43
+  },
+  {
+   "channel": "chat",
+   "target": "java (el)",
+   "ok": 43,
+   "total": 43
+  },
+  {
+   "channel": "chat",
+   "target": "javascript",
+   "ok": 43,
+   "total": 43
+  },
+  {
+   "channel": "chat",
+   "target": "javascript (el)",
+   "ok": 43,
+   "total": 43
+  },
+  {
+   "channel": "chat",
+   "target": "objectivec",
+   "ok": 43,
+   "total": 43
+  },
+  {
+   "channel": "chat",
+   "target": "objectivec (el)",
+   "ok": 43,
+   "total": 43
+  },
+  {
+   "channel": "chat",
+   "target": "project-1",
+   "ok": 33,
+   "total": 33
+  },
+  {
+   "channel": "chat",
+   "target": "python",
+   "ok": 43,
+   "total": 43
+  },
+  {
+   "channel": "chat",
+   "target": "python (el)",
+   "ok": 43,
+   "total": 43
+  },
+  {
+   "channel": "chat",
+   "target": "swift",
+   "ok": 43,
+   "total": 43
+  },
+  {
+   "channel": "chat",
+   "target": "swift (el)",
+   "ok": 43,
+   "total": 43
+  },
+  {
+   "channel": "chat",
+   "target": "typescript",
+   "ok": 43,
+   "total": 43
+  },
+  {
+   "channel": "chat",
+   "target": "typescript (el)",
+   "ok": 43,
+   "total": 43
+  },
+  {
+   "channel": "terminal",
+   "target": "csharp",
+   "ok": 45,
+   "total": 45
+  },
+  {
+   "channel": "terminal",
+   "target": "go",
+   "ok": 45,
+   "total": 45
+  },
+  {
+   "channel": "terminal",
+   "target": "java",
+   "ok": 45,
+   "total": 45
+  },
+  {
+   "channel": "terminal",
+   "target": "javascript",
+   "ok": 45,
+   "total": 45
+  },
+  {
+   "channel": "terminal",
+   "target": "objectivec",
+   "ok": 45,
+   "total": 45
+  },
+  {
+   "channel": "terminal",
+   "target": "project-1",
+   "ok": 34,
+   "total": 34
+  },
+  {
+   "channel": "terminal",
+   "target": "python",
+   "ok": 45,
+   "total": 45
+  },
+  {
+   "channel": "terminal",
+   "target": "swift",
+   "ok": 45,
+   "total": 45
+  },
+  {
+   "channel": "terminal",
+   "target": "typescript",
+   "ok": 45,
+   "total": 45
+  }
+ ],
+ "failures": []
+}

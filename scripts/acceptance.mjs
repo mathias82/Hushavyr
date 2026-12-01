@@ -37,6 +37,7 @@ const flag = name => args.includes("--" + name);
 const ALL_LANGS = ["java", "javascript", "typescript", "python", "go", "csharp", "swift", "objectivec"];
 const PARTIAL = join(ROOT, "acceptance", "partial");
 const WORK = mkdtempSync(join(tmpdir(), "hush-accept-"));
+let chatRuns = 0;
 const log = (...m) => console.log(new Date().toISOString().slice(11, 19), ...m);
 const sh = (cmd, argv, cwd) => execFileSync(cmd, argv, {cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"]});
 const GIT_ENV = {GIT_AUTHOR_NAME: "Acceptance", GIT_AUTHOR_EMAIL: "acceptance@example.invalid", GIT_COMMITTER_NAME: "Acceptance", GIT_COMMITTER_EMAIL: "acceptance@example.invalid"};
@@ -175,7 +176,8 @@ async function terminal(cwd, list, env) {
 // ---------- chat driver: the real @ai-privacy handler in an isolated VS Code ----------
 async function chat(workspace, list, {language = "en", tag}) {
   const {runTests} = require("@vscode/test-electron");
-  const base = join(WORK, "vscode-" + tag), ud = join(base, "ud"), out = join(base, "out.json"), stepsFile = join(base, "steps.json");
+  // Short directory name: VS Code's IPC socket path must stay under 103 characters.
+  const base = join(WORK, "v" + ++chatRuns), ud = join(base, "ud"), out = join(base, "out.json"), stepsFile = join(base, "steps.json");
   mkdirSync(join(ud, "User"), {recursive: true});
   writeFileSync(join(ud, "User", "settings.json"), JSON.stringify({
     "aiPrivacyRouter.ollamaModel": MODEL, "aiPrivacyRouter.ollamaEndpoint": ENDPOINT, "aiPrivacyRouter.language": language,
