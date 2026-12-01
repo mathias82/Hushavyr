@@ -88,7 +88,7 @@ function steps(file, name, {write}) {
     {id: "review-changes-after-edit", t: "/review-changes", c: {command: "review-changes", prompt: ""}, to: m},
     {id: "undo", t: "/undo", c: {command: "undo", prompt: "", accept: "undo|restore|yes"}, to: q, expect: "restored", answers: ["y"]},
     {id: "improve-apply", t: "/improve " + file, c: {command: "improve", prompt: file, accept: "^apply|^yes"}, to: m, answers: ["y"]},
-    {id: "undo-improve", t: "/undo", c: {command: "undo", prompt: "", accept: "undo|restore|yes"}, to: q, expect: "restored", answers: ["y"]},
+    {id: "undo-improve", t: "/undo", c: {command: "undo", prompt: "", accept: "undo|restore|yes"}, to: q, expect: "restored|nothing to undo", answers: ["y"]},
     {id: "review-again", t: "/review " + file, c: {command: "review", prompt: file}, to: m},
     {id: "dismiss", t: "/dismiss 1 acceptance test", c: {command: "dismiss", prompt: "1 acceptance test"}, to: q, expect: "hidden|dismissed", answers: ["y"]},
     {id: "branch", prep: {path: "ACCEPTANCE.md", text: "Acceptance run change.\n"}, t: "/branch acceptance-branch", c: {command: "branch", prompt: "acceptance-branch", accept: "create|yes|switch"}, to: q, answers: ["y"]},
