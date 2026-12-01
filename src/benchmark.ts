@@ -351,7 +351,7 @@ export function scoreCase(fixture: BenchmarkCase, findings: readonly Finding[]) 
 export type LossStage = "found" | "possible_only" | "confirm_doubted" | "final_merge_dropped" | "verifier_rejected" | "merge_dropped" |
   "validator_rejected" | "wrong_mechanism" | "wrong_location" | "inconclusive" | "not_proposed";
 type Expected = NonNullable<BenchmarkCase["expected"]>;
-const PROPOSING = ["general", "retry", "lens.security", "lens.robustness", "static"];
+const PROPOSING = ["general", "retry", "sample", "lens.security", "lens.robustness", "static"];
 // Stages that ask the model and can add a finding; a failure here means a "not proposed" verdict cannot be trusted.
 const ASKING = ["general", "retry", "lens.security", "lens.robustness", "targeted", "judge"];
 const covers = (e: Expected, c: Candidate): boolean => c.path === e.path && c.line !== undefined &&

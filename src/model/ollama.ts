@@ -5,6 +5,8 @@ import {join, resolve} from "node:path";
 export interface LocalModelConfig { model: string; timeoutMs?: number; endpoint?: string; /** Context window; smaller is faster and uses less memory. */ contextTokens?: number }
 export interface OllamaTransport { (url: string, init: RequestInit): Promise<Response> }
 export interface GenerateOptions { json?: boolean; schema?: object; signal?: AbortSignal; maxTokens?: number;
+  /** Structured answers: sampling temperature (default 0, deterministic) and seed, for extra review samples. */
+  temperature?: number; seed?: number;
   /** Prose answers only: called with each text chunk as the local model writes it. */
   onText?: (chunk: string) => void }
 
@@ -177,7 +179,7 @@ export class LocalOllama {
     const data = await this.request("/api/generate", {
       method: "POST", headers: {"Content-Type": "application/json"},
       body: JSON.stringify({model: this.config.model, prompt, stream: false, keep_alive: "30m",
-        ...(options.schema || options.json ? {format: options.schema ?? "json", options: {temperature: 0, num_predict: Math.min(options.maxTokens ?? 4096, 12288), num_ctx: this.contextTokens}} : {options: {num_ctx: this.contextTokens}})})
+        ...(options.schema || options.json ? {format: options.schema ?? "json", options: {temperature: options.temperature ?? 0, ...(options.seed === undefined ? {} : {seed: options.seed}), num_predict: Math.min(options.maxTokens ?? 4096, 12288), num_ctx: this.contextTokens}} : {options: {num_ctx: this.contextTokens}})})
     }, options.signal);
     if (!data || typeof data !== "object" || !("response" in data) || typeof data.response !== "string") throw new Error("Invalid local Ollama response. No cloud fallback.");
     return data.response;

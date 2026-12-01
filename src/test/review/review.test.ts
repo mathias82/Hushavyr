@@ -24,6 +24,43 @@ test("rejects a YAML deserialization claim when only yaml.safe_load is used", ()
   assert.equal(claim("import yaml\ndef load(text):\n    return yaml.safe_load(text)").findings.length, 0);
   assert.equal(claim("import yaml\ndef load(text):\n    return yaml.load(text)").findings.length, 1);
 });
+test("rejects an integer overflow claim only when the language or the code rules it out", () => {
+  const claim = (path: string, text: string, evidence: string) =>
+    validateReview(JSON.stringify({findings: [finding("Integer overflow in total", evidence)]}), [{path, text}]).findings.length;
+  assert.equal(claim("Price.java", "long total(int q, int c) {\n  return q * c;\n}", "return q * c;"), 1);
+  assert.equal(claim("Price.java", "long total(int q, int c) {\n  return (long) q * c;\n}", "return (long) q * c;"), 0);
+  assert.equal(claim("Totals.java", "long total = 0;\nfor (int v : values) total += v;", "for (int v : values) total += v;"), 0);
+  assert.equal(claim("Totals.java", "long total = 0;\nfor (int v : values)\n  total += values[i];", "  total += values[i];"), 0);
+  assert.equal(claim("Totals.java", "int total = 0;\nfor (int v : values)\n  total += values[i];", "  total += values[i];"), 1);
+  assert.equal(claim("price.py", "def total(q, c):\n    return q * c", "return q * c"), 0);
+  assert.equal(claim("port.js", "const port = Number(raw) * 1;", "const port = Number(raw) * 1;"), 0);
+  assert.equal(claim("hash.js", "let h = 0;\nh = (h << 5) - h + c;", "h = (h << 5) - h + c;"), 1);
+});
+test("rejects XSS, command injection, prototype pollution and division claims the code rules out", () => {
+  const claim = (title: string, path: string, text: string, line: number) =>
+    validateReview(JSON.stringify({findings: [{title, severity: "high", path, startLine: line, endLine: line, fix: "f", regressionTest: "r"}]}), [{path, text}]).findings.length;
+  assert.equal(claim("DOM XSS via name", "a.js", "el.textContent = 'Hi ' + name;", 1), 0);
+  assert.equal(claim("DOM XSS via name", "a.js", "el.textContent = '';\nel.innerHTML = name;", 1), 1);
+  assert.equal(claim("Command injection via filename", "a.py", "import subprocess\nsubprocess.run([\"cat\", \"--\", name], check=True)", 2), 0);
+  assert.equal(claim("Command injection via filename", "a.py", "import subprocess\nsubprocess.run([\"sh\", \"-c\", \"cat \" + name], shell=True)", 2), 1);
+  assert.equal(claim("Command injection via host", "a.js", "execFile(\"ping\", [\"-c\", \"1\", host], done);", 1), 0);
+  assert.equal(claim("Command injection via host", "a.js", "exec(\"ping -c 1 \" + host, done);", 1), 1);
+  const merge = (filter: string) => "function merge(t, s) {\n  for (const k of Object.keys(s)) {\n    " + filter + "\n    t[k] = s[k];\n  }\n}";
+  assert.equal(claim("Prototype pollution via key", "m.js", merge("if (k === \"__proto__\" || k === \"constructor\") continue;"), 4), 0);
+  assert.equal(claim("Prototype pollution via key", "m.js", merge("if (k === \"__proto__\") continue;"), 4), 1, "constructor.prototype still pollutes");
+  assert.equal(claim("Division by zero when total is zero", "P.cs", "if (total <= 0) return 0;\nreturn done * 100.0 / total;", 1), 0);
+  assert.equal(claim("Division by zero when total is zero", "P.cs", "if (done <= 0) return 0;\nreturn done * 100.0 / total;", 1), 1);
+});
+test("rejects a path traversal claim only when the path is checked to stay inside its directory", () => {
+  const claim = (text: string) => validateReview(JSON.stringify({findings: [finding("Path traversal via name", "http.ServeFile(w, r, filepath.Join(baseDir, name))")]}), [{path: "download.go", text}]);
+  const sink = "func Serve(w http.ResponseWriter, r *http.Request, name string) {\n";
+  assert.equal(claim(sink + "\tif !filepath.IsLocal(name) { return }\n\thttp.ServeFile(w, r, filepath.Join(baseDir, name))\n}").findings.length, 0);
+  assert.equal(claim(sink + "\thttp.ServeFile(w, r, filepath.Join(baseDir, name))\n}").findings.length, 1);
+  const js = (check: string) => validateReview(JSON.stringify({findings: [finding("Directory traversal", "fs.readFile(file, cb)")]}),
+    [{path: "a.js", text: `const file = path.resolve(DIR, name);\nif (!file.startsWith(${check})) return;\nfs.readFile(file, cb);`}]);
+  assert.equal(js("DIR + path.sep").findings.length, 0);
+  assert.equal(js("DIR").findings.length, 1, "a prefix check without the separator still lets /srv/public-evil through");
+});
 test("rejects fabricated evidence", () => {
   const result = validateReview(JSON.stringify({findings:[finding("JSON escaping","this code does not exist")]}),source);
   assert.equal(result.findings.length,0);

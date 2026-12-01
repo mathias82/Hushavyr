@@ -75,7 +75,7 @@ export function salvageFindings(raw: string): {findings: unknown[]} | undefined 
  * Claims the code itself contradicts, in any language: an exception that merely reaches the caller, an error the
  * next lines already check, or a division whose divisor is checked earlier. These were most false positives on clean code.
  */
-function speculativeClaim(title: string, source: string, evidence: string): string | undefined {
+function speculativeClaim(title: string, source: string, evidence: string, path = ""): string | undefined {
   if (/\b(?:can|may|could|might) (?:throw|raise)\b|\bpotential \w*(?:exception|error) (?:if|when|on)\b|^(?:[\w.]+ )*error handling(?: for [\w.]+)?$/i.test(title))
     return "Speculative exception: it reaches the caller; report a concrete wrong result instead";
   const at = source.indexOf(evidence);
@@ -83,13 +83,40 @@ function speculativeClaim(title: string, source: string, evidence: string): stri
   const before = source.slice(0, at), after = source.slice(at + evidence.length).split("\n").slice(0, 3).join("\n");
   if (/error (?:handling|not (?:handled|checked)|ignored|unchecked)|(?:unchecked|ignored|unhandled) error/i.test(title) && /\berr\s*!=\s*nil\b/.test(evidence + after))
     return "Error claim, but the error is checked right there";
+  if (/\boverflow\b/i.test(title) && !/buffer|stack|heap/i.test(title)) {
+    if (/\.py$/i.test(path)) return "Integer overflow claim, but Python integers do not overflow";
+    if (/\.[cm]?[jt]sx?$/i.test(path) && !/[^|&]\|[^|]|[^&]&[^&]|<<|>>|\^|~|Int(?:8|16|32)Array|BigInt64/.test(evidence))
+      return "Integer overflow claim, but JavaScript numbers do not wrap without bitwise operations";
+    const accumulator = /(\w+)\s*(?:\+|\*)=/.exec(evidence)?.[1];
+    if (/\((?:long|ulong|Long|decimal|double|BigInteger)\)|\b(?:Math\.\w+Exact|checked\s*\(|BigInteger|BigDecimal|int64\(|uint64\()/.test(evidence) ||
+      (accumulator && new RegExp("\\b(?:long|Long|ulong|int64|uint64|decimal|double)\\s+" + accumulator + "\\b|\\b" + accumulator + "\\s+(?:u?int64|float64)\\b").test(before)))
+      return "Integer overflow claim, but the arithmetic is already widened or checked";
+  }
   if (/divi(?:de|sion) by zero|zero division/i.test(title)) {
-    const divisors = [...evidence.matchAll(/\/\s*([A-Za-z_]\w*)\b/g)].map(m => m[1]);
-    const guarded = (d: string) => new RegExp("\\b" + d + "\\s*(?:<=|==|===|<|!=|!==|>)\\s*0\\b|!\\s*" + d + "\\b|\\bnot\\s+" + d + "\\b").test(before);
+    // The model often points at the guard line itself; then the division is in the next lines.
+    const divisors = [...(/\/\s*[A-Za-z_]/.test(evidence) ? evidence : after).matchAll(/\/\s*([A-Za-z_]\w*)\b/g)].map(m => m[1]);
+    const guarded = (d: string) => new RegExp("\\b" + d + "\\s*(?:<=|==|===|<|!=|!==|>)\\s*0\\b|!\\s*" + d + "\\b|\\bnot\\s+" + d + "\\b").test(before + evidence);
     if (divisors.length && divisors.every(guarded)) return "Division by zero claim, but the divisor is checked before";
   }
+  if (/\bxss\b|cross.site scripting|html injection/i.test(title) && /\b(?:textContent|innerText|createTextNode)\b/.test(evidence) &&
+    !/\b(?:innerHTML|outerHTML|insertAdjacentHTML|document\.write|dangerouslySetInnerHTML)\b/.test(source))
+    return "XSS claim, but textContent and createTextNode never parse HTML";
+  if (/command injection|shell injection|os command/i.test(title) && !/\bshell\s*[=:]\s*(?:True|true)\b|\bos\.(?:system|popen)\(|\bexec(?:Sync)?\(|\bsh\s+-c\b|\bbash\s+-c\b|\bcmd(?:\.exe)?\s+\/c\b/i.test(source) &&
+    (/\bsubprocess\.\w+\(\s*\[/.test(evidence) || /\b(?:execFile|execFileSync|spawn|spawnSync)\(\s*["'`][\w./-]+["'`]\s*,\s*\[/.test(evidence)))
+    return "Command injection claim, but the program is run without a shell and with an argument list";
+  if (/prototype pollution/i.test(title) && (/["']__proto__["']/.test(source) && /["']constructor["']/.test(source) || /Object\.create\(\s*null\s*\)|\bnew Map\(/.test(source)))
+    return "Prototype pollution claim, but __proto__ and constructor keys are filtered";
   return undefined;
 }
+
+/** Path containment checks the standard libraries provide; with one present a "path traversal" claim was a false positive. */
+const PATH_CONTAINMENT = [
+  /\bfilepath\.IsLocal\(|\bsecurejoin\.|\bfilepath\.Rel\(/,
+  /\bsend_from_directory\(|\bsafe_join\(|\bos\.path\.commonpath\(|\.is_relative_to\(/,
+  /\.startsWith\(\s*[\w.]+\s*\+\s*(?:path\.sep|["'`]\/["'`])/,
+  /\.normalize\(\)[\s\S]*\.startsWith\(/,
+  /\bPath\.GetFullPath\([\s\S]*\.StartsWith\([^)]*(?:DirectorySeparatorChar|["'][\\/]+["'])/
+];
 
 /** A candidate the validator refused: location, title, fix and the reason only (benchmark trace). */
 export interface RejectedCandidate { path?: string; line?: number; endLine?: number; title: string; fix: string; reason: string }
@@ -137,7 +164,8 @@ export function validateReview(raw: string, source: ReviewInput, onReject?: (can
       !/\bdef\s+\w+\s*\([^)]*=\s*(?:\[|\{|(?:set|list|dict)\s*\()/.test(combined);
     const unsupportedYaml = /yaml|deserializ/i.test(title) && /\byaml\b/i.test(combined) && !/\byaml\.(?:load|load_all|unsafe_load|full_load)\s*\(/.test(combined);
     const unsupportedGetter = /(?:exception handling|unhandled exception)/i.test(title) && /getTenantId\(\)/.test(evidence) && !/throw\s+new/.test(combined);
-    const speculative = speculativeClaim(title, normalizedSource, evidence.replace(/\r\n/g,"\n"));
+    const containedPath = /travers|directory escape|path (?:injection|manipulation)/i.test(title) && PATH_CONTAINMENT.some(r => r.test(combined));
+    const speculative = speculativeClaim(title, normalizedSource, evidence.replace(/\r\n/g,"\n"), matched?.path ?? "");
     const reasons: string[] = [];
     if (!title || !fix || !regressionTest) reasons.push("Required title, fix or regressionTest is missing");
     if (!["high","medium","low"].includes(severity)) reasons.push("Severity must be high, medium or low");
@@ -148,6 +176,7 @@ export function validateReview(raw: string, source: ReviewInput, onReject?: (can
     if (unsupportedSql) reasons.push("SQL injection claim has no SQL sink in supplied source");
     if (unsupportedMutableDefault) reasons.push("Mutable default claim but no def has a mutable default value");
     if (unsupportedYaml) reasons.push("YAML deserialization claim but the code only uses yaml.safe_load");
+    if (containedPath) reasons.push("Path traversal claim, but the code checks that the path stays inside its directory");
     if (unsupportedGetter) reasons.push("Getter exception claim has no supporting throw in supplied source");
     if (exactEvidence && speculative) reasons.push(speculative);
     if (reasons.length) {

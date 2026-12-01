@@ -87,6 +87,8 @@ function steps(file, name, {write}) {
     {id: "edit-apply", t: "/edit " + file + " add a one-line comment at the top that describes the file", c: {command: "edit", prompt: file + " add a one-line comment at the top that describes the file", accept: "^apply|^yes"}, to: m, answers: ["y"]},
     {id: "review-changes-after-edit", t: "/review-changes", c: {command: "review-changes", prompt: ""}, to: m},
     {id: "undo", t: "/undo", c: {command: "undo", prompt: "", accept: "undo|restore|yes"}, to: q, expect: "restored", answers: ["y"]},
+    {id: "improve-apply", t: "/improve " + file, c: {command: "improve", prompt: file, accept: "^apply|^yes"}, to: m, answers: ["y"]},
+    {id: "undo-improve", t: "/undo", c: {command: "undo", prompt: "", accept: "undo|restore|yes"}, to: q, expect: "restored", answers: ["y"]},
     {id: "review-again", t: "/review " + file, c: {command: "review", prompt: file}, to: m},
     {id: "dismiss", t: "/dismiss 1 acceptance test", c: {command: "dismiss", prompt: "1 acceptance test"}, to: q, expect: "hidden|dismissed", answers: ["y"]},
     {id: "branch", prep: {path: "ACCEPTANCE.md", text: "Acceptance run change.\n"}, t: "/branch acceptance-branch", c: {command: "branch", prompt: "acceptance-branch", accept: "create|yes|switch"}, to: q, answers: ["y"]},
@@ -262,11 +264,12 @@ async function main() {
       return {rows: rowsOf(list, data.results), lmCalls: data.lmCalls};
     }});
   }
-  if (ONLY.includes("chat") && LANGS.includes("java")) units.push({channel: "chat", target: "java (el)", run: async () => {
-    const s = sample("java", "java-el");
-    const list = steps(s.file, s.name, {write: false}).filter(x => ["help", "setup", "dependencies", "review", "explain-file", "security"].includes(x.id));
-    log("chat java Greek UI");
-    const data = await chat(s.dir, list, {language: "el", tag: "java-el"});
+  // Greek UI: every chat slash command, in every language.
+  for (const lang of LANGS) if (ONLY.includes("chat")) units.push({channel: "chat", target: lang + " (el)", run: async () => {
+    const s = sample(lang, lang + "-el");
+    const list = steps(s.file, s.name, {write: true});
+    log("chat", lang, "Greek UI");
+    const data = await chat(s.dir, list, {language: "el", tag: lang + "-el"});
     return {rows: rowsOf(list, data.results), lmCalls: data.lmCalls};
   }});
   for (const [i, project] of PROJECTS.entries()) {
@@ -305,7 +308,7 @@ async function main() {
 
   const all = [...loadPartials(hash.hash).values()];
   const has = (channel, target) => all.some(u => u.channel === channel && u.target === target);
-  const full = ALL_LANGS.every(l => has("terminal", l) && has("chat", l)) && has("chat", "java (el)") &&
+  const full = ALL_LANGS.every(l => has("terminal", l) && has("chat", l) && has("chat", l + " (el)")) &&
     all.some(u => u.channel === "terminal" && u.target.startsWith("project-")) && all.some(u => u.channel === "chat" && u.target.startsWith("project-"));
   const failures = all.flatMap(u => u.rows.filter(x => x.failure).map(x => ({channel: u.channel, target: u.target, id: x.id, failure: x.failure})));
   const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));

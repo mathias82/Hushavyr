@@ -132,6 +132,7 @@ export async function runWorkspaceScan(context: vscode.ExtensionContext, request
       const folders = vscode.workspace.workspaceFolders ?? [];
       for (const folder of folders) {
         if (token.isCancellationRequested) break;
+        stream.progress("Semgrep: checking " + folder.name + " locally…");
         const semgrep = await runScanner("semgrep", folder.uri.fsPath, join(context.extensionPath, "rules", "hushavyr-review.yml"));
         if (semgrep.status === "missing") {
           await offerToolInstallation("semgrep");
@@ -151,6 +152,7 @@ export async function runWorkspaceScan(context: vscode.ExtensionContext, request
           }
         }
         // FindSecBugs, Bandit and gosec: optional, silently skipped when missing; one finding per line.
+        stream.progress("FindSecBugs, Bandit and gosec (when installed): checking " + folder.name + " locally…");
         for (const scan of await runCodeScanners(folder.uri.fsPath, {signal: controller.signal, findSecBugsPlugin})) {
           if (scan.status !== "skipped") analyzerTotals.push(statusLine(scan));
           for (const issue of scan.findings) {
@@ -197,6 +199,7 @@ export async function runWorkspaceScan(context: vscode.ExtensionContext, request
       if (request.command === "dependencies") {
         const refreshDbs = await autoUpdateIfStale();
         for (const folder of vscode.workspace.workspaceFolders ?? []) {
+          stream.progress("Trivy and OSV-Scanner: checking " + folder.name + " dependencies against the offline databases…");
           const {audit, osv, vulnerabilities} = await auditDependenciesWithOsv(folder.uri.fsPath, controller.signal);
           const lang = uiLanguage();
           stream.markdown("**" + tr(lang, "auditHeader") + "** " + audit.status + " · " + tr(lang, "ecosystem") + ": " +
@@ -253,6 +256,7 @@ export async function runWorkspaceScan(context: vscode.ExtensionContext, request
         const rules = join(context.extensionPath, "rules", "hushavyr-review.yml");
         for (const folder of vscode.workspace.workspaceFolders ?? []) {
           const history = /\bhistory\b/i.test(request.prompt);
+          stream.progress("Gitleaks: checking " + folder.name + (history ? " and its git history" : "") + " locally…");
           const result = await runScanner(tool, folder.uri.fsPath, rules, controller.signal, history, history);
           if (result.status !== "ok") {
             if (result.status === "missing") await offerToolInstallation(tool);
@@ -346,11 +350,13 @@ export async function runWorkspaceScan(context: vscode.ExtensionContext, request
       stream.markdown("**Batch " + (Math.floor(batchStart / batchSize) + 1) + "/" + Math.ceil(files.length / batchSize) + " · RUNNING** · " + batch.length + " files · " + inspected + " previously completed\n\n");
       const batchInspectedBefore = inspected;
       const batchSkippedBefore = skipped;
-      for (const uri of batch) {
+      for (const [index, uri] of batch.entries()) {
       if (token.isCancellationRequested) { completed = false; break; }
       const content = await readSmallText(uri);
       if (!content?.trim()) { skipped++; completed = false; continue; }
       const relative = vscode.workspace.asRelativePath(uri);
+      // Files without findings print nothing, so show which file the model is on.
+      stream.progress("Reviewing " + (batchStart + index + 1) + "/" + files.length + ": " + relative + " · " + findings + " with potential findings so far");
       // Scan source files for credentials independently of Ollama, even when
       // the incremental model review skips unchanged content.
       for (const finding of scanSecrets(content, relative)) {

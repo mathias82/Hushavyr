@@ -111,6 +111,14 @@ async function methodFindings(client: Pick<LocalOllama, "generate">, prompt: str
   return results;
 }
 const perMethod = (): boolean => process.env.HUSHAVYR_PER_METHOD === "1";
+/** Extra general-pass samples (temperature 0.7) whose findings are united with the first; 1 = off. */
+const samples = (): number => Math.max(1, Math.min(4, Number(process.env.HUSHAVYR_SAMPLES ?? "1") || 1));
+/** Analyzer-first: static and rule hits are shown to the model as leads to confirm or reject. */
+const hintsOn = (): boolean => process.env.HUSHAVYR_HINTS === "1";
+export function hintBlock(hints: readonly Finding[]): string {
+  const lines = [...new Map(hints.map(h => [h.path + ":" + h.line, "- " + h.path + ":" + h.line + " " + h.title.replace(/^Local rule:\s*/i, "").replace(/[\r\n]/g, " ").slice(0, 120)])).values()].slice(0, 12);
+  return lines.length ? "\n\nLOCAL ANALYZER LEADS (pattern matches, often false positives): confirm a lead only if the source shows a concrete failure at that line; also report other issues you find.\n" + lines.join("\n") : "";
+}
 /** At most two local inference calls, plus model-metadata checks. Every attempt goes through the same evidence gate. */
 async function collectFindings(
   client: Pick<LocalOllama, "generate">,
@@ -119,10 +127,11 @@ async function collectFindings(
   cancelled: () => boolean = () => false,
   depth: ReviewDepth = "fast",
   onProgress?: (message: string) => void,
-  trace?: ReviewTrace
+  trace?: ReviewTrace,
+  hints: readonly Finding[] = []
 ): Promise<ReviewResult | undefined> {
   if (cancelled()) return;
-  const prompt = reviewPrompt(instruction, source);
+  const prompt = reviewPrompt(instruction, source) + hintBlock(hints);
   onProgress?.("General pass...");
   trace?.at("general");
   const raw = await client.generate(prompt, depth === "light" ? {schema: reviewSchema, maxTokens: 1536} : {schema: reviewSchema, maxTokens: REVIEW_TOKENS});
@@ -131,6 +140,21 @@ async function collectFindings(
   trace?.record("general", first.findings, first.error);
   onProgress?.("General pass: " + candidates(first));
   if (depth === "light") return first;
+  if (depth === "fast" && samples() > 1) {
+    const passes = [first];
+    for (let i = 1; i < samples() && !cancelled(); i++) {
+      trace?.at("sample");
+      try {
+        const extra = validateReview(await client.generate(prompt, {schema: reviewSchema, maxTokens: REVIEW_TOKENS, temperature: 0.7, seed: i}), source, rejectedInto(trace, "sample"));
+        trace?.record("sample", extra.findings, extra.error);
+        passes.push(extra);
+      } catch { /* a failed extra sample keeps the first */ }
+    }
+    if (cancelled()) return;
+    const united = {...first, findings: mergeFindings(...passes.map(p => p.findings)),
+      proposed: passes.reduce((n, p) => n + (p.proposed ?? 0), 0), rejected: passes.reduce((n, p) => n + p.rejected, 0)};
+    if (united.findings.length) return united;
+  }
   if (depth === "fast" && perMethod()) {
     const passes = [first, ...await methodFindings(client, prompt, source, cancelled, onProgress, trace)];
     if (cancelled()) return;
@@ -254,10 +278,12 @@ export async function runLocalReview(
   validateContext(instruction, reviewSources(source));
   const progress = options.onProgress, trace = options.trace;
   if (trace) { client = trace.client(client); if (verifier) verifier = trace.client(verifier); }
-  const model = await collectFindings(client, instruction, source, cancelled, options.depth, progress, trace);
+  const staticCandidates = options.staticFindings ? await options.staticFindings.catch(() => []) : [];
+  const hints = hintsOn() ? [...staticCandidates, ...offlineSecurityFindings(source), ...reviewSources(source).flatMap(file =>
+    scanSecurity(file.path, file.text).map(issue => ({title: issue.rule, path: file.path, line: (file.startLine ?? 1) + issue.line - 1} as Finding)))] : [];
+  const model = await collectFindings(client, instruction, source, cancelled, options.depth, progress, trace, hints);
   if (!model || cancelled()) return;
   trace?.record("collected", model.findings, model.error);
-  const staticCandidates = options.staticFindings ? await options.staticFindings.catch(() => []) : [];
   if (options.staticFindings) trace?.record("static", staticCandidates);
   if (options.staticFindings) progress?.("Static rules (Semgrep): " + staticCandidates.length + " candidate(s)");
   const result = staticCandidates.length && !model.error

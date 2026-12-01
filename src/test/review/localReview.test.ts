@@ -199,3 +199,33 @@ test("verify hedged: a finding stated as fact skips the verifier, a 'Potential .
     assert.equal(verifierCalls > 0, hedged);
   }
 });
+
+test("HUSHAVYR_SAMPLES unites findings from extra sampled general passes", async () => {
+  const lines = source.split("\n");
+  const second = {...valid, title: "Response type header set after entity", evidence: lines[3].trim()};
+  const calls: {temperature?: number; seed?: number}[] = [];
+  const replies = [json(valid), json(second)];
+  const client = {generate: async (_p: string, o: {temperature?: number; seed?: number} = {}) => { calls.push({temperature: o.temperature, seed: o.seed}); return replies.shift() ?? json(valid); }};
+  process.env.HUSHAVYR_SAMPLES = "2"; process.env.HUSHAVYR_TARGETED = "0";
+  try {
+    const result = await runLocalReview(client, "review", source);
+    assert.deepEqual(calls, [{temperature: undefined, seed: undefined}, {temperature: 0.7, seed: 1}]);
+    assert.deepEqual(result?.findings.map(f => f.line), [3, 4]);
+  } finally { delete process.env.HUSHAVYR_SAMPLES; delete process.env.HUSHAVYR_TARGETED; }
+});
+
+test("HUSHAVYR_HINTS shows analyzer hits to the model as leads, off by default", async () => {
+  const sql = {path: "Repo.java", text: 'String q = "SELECT * FROM t WHERE id = " + id;\nstmt.executeQuery(q);'};
+  const prompts: string[] = [];
+  const client = {generate: async (p: string) => { prompts.push(p); return JSON.stringify({findings: []}); }};
+  const staticFindings = Promise.resolve([{title: "SQL built by concatenation", severity: "high", evidence: "stmt.executeQuery(q);", fix: "", regressionTest: "", path: "Repo.java", line: 2} as never]);
+  process.env.HUSHAVYR_TARGETED = "0";
+  try {
+    await runLocalReview(client, "review", [sql], () => false, undefined, {staticFindings});
+    assert.doesNotMatch(prompts[0], /LOCAL ANALYZER LEADS/);
+    process.env.HUSHAVYR_HINTS = "1";
+    prompts.length = 0;
+    await runLocalReview(client, "review", [sql], () => false, undefined, {staticFindings});
+    assert.match(prompts[0], /LOCAL ANALYZER LEADS[\s\S]*- Repo\.java:2 SQL built by concatenation/);
+  } finally { delete process.env.HUSHAVYR_HINTS; delete process.env.HUSHAVYR_TARGETED; }
+});
