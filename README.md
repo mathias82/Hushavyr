@@ -11,7 +11,7 @@ Hushavyr is a **free, open-source VS Code extension for local AI code review and
 
 **Start here:** Install from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=mathias82.hushavyr), then open the Command Palette.
 
-- **Scan without an AI model:** Run **Hushavyr: Find Hardcoded Secrets** in an open workspace.
+- **Scan without an AI model:** In a disposable workspace, save `password = "demo-only-never-a-real-credential"` in `settings.py`. Run **Hushavyr: Find Hardcoded Secrets** and check the reported file and line. The [first-scan walkthrough](https://mathias82.github.io/Hushavyr/find-hardcoded-secrets-vscode-without-ollama/) shows how to remove the literal and rerun the check.
 - **Review a Git diff with Ollama:** Run **Hushavyr: Setup**, then **Hushavyr: Review Uncommitted Changes (Local AI)** in a Git workspace with edits. Setup may download several GB for the model you choose.
 
 Follow the [first-run exercises](https://github.com/mathias82/Hushavyr/blob/main/docs/first-local-review.md) to try both paths on disposable sample code.
