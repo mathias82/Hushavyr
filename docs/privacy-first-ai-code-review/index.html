@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy-First AI Code Review | Hushavyr</title>
+<meta name="description" content="Understand what stays local during a Hushavyr review and which optional actions can use the network or send approved content to a cloud model.">
+<link rel="canonical" href="https://mathias82.github.io/Hushavyr/privacy-first-ai-code-review/">
+<link rel="stylesheet" href="../styles.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "url": "https://mathias82.github.io/Hushavyr/privacy-first-ai-code-review/", "name": "Privacy-First AI Code Review", "description": "Understand what stays local during a Hushavyr review and which optional actions can use the network or send approved content to a cloud model.", "about": {"@id": "https://mathias82.github.io/Hushavyr/#hushavyr"}}</script>
+</head>
+<body>
+<main>
+<header>
+<p><a href="../">Hushavyr home</a></p>
+<h1>Privacy-First AI Code Review</h1>
+<p>Understand what stays local during a Hushavyr review and which optional actions can use the network or send approved content to a cloud model.</p>
+<nav aria-label="Project links"><a href="https://marketplace.visualstudio.com/items?itemName=mathias82.hushavyr">Install from VS Code Marketplace</a><a href="https://github.com/mathias82/Hushavyr">View source and documentation</a></nav>
+</header>
+<h2>Use a local workflow for private repositories</h2><p>Keep the default local-only routing and use Ollama on your machine for code review. To inspect how a specific selection is classified, run <code>Hushavyr: Privacy Preview of Selection</code>. For security or secrets checks without AI, use the built-in scanners from the Command Palette.</p><h2>Know where the network is involved</h2><p>Downloading models and vulnerability databases requires network access. Git operations that publish a branch or PR also contact a remote. The optional cloud escalation flow is disabled by default and requires explicit approval before sending a pseudonymized selection.</p><p>For a team evaluating a private-repository workflow, start with the source and <a href="https://github.com/mathias82/Hushavyr/blob/main/docs/privacy-smoke-test.md">privacy smoke-test procedure</a>, then check your deployment against your own code-handling policy.</p>
+<footer><h2>More Hushavyr guides</h2><ul><li><a href="../local-ai-code-review-vscode/">Local AI Code Review for VS Code</a></li><li><a href="../offline-ai-security-scanner/">Offline AI Security Scanner</a></li><li><a href="../ollama-code-review-extension/">Ollama Code Review Extension for VS Code</a></li><li><a href="../free-ai-secret-vulnerability-scanner/">Free AI Secret and Vulnerability Scanner</a></li></ul></footer>
+</main>
+</body>
+</html>
