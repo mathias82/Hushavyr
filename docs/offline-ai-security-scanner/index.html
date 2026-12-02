@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Offline AI Security Scanner | Hushavyr</title>
+<meta name="description" content="Run built-in source security checks without a model, then use a downloaded Ollama model to explain findings locally in VS Code.">
+<link rel="canonical" href="https://mathias82.github.io/Hushavyr/offline-ai-security-scanner/">
+<link rel="stylesheet" href="../styles.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "url": "https://mathias82.github.io/Hushavyr/offline-ai-security-scanner/", "name": "Offline AI Security Scanner", "description": "Run built-in source security checks without a model, then use a downloaded Ollama model to explain findings locally in VS Code.", "about": {"@id": "https://mathias82.github.io/Hushavyr/#hushavyr"}}</script>
+</head>
+<body>
+<main>
+<header>
+<p><a href="../">Hushavyr home</a></p>
+<h1>Offline AI Security Scanner</h1>
+<p>Run built-in source security checks without a model, then use a downloaded Ollama model to explain findings locally in VS Code.</p>
+<nav aria-label="Project links"><a href="https://marketplace.visualstudio.com/items?itemName=mathias82.hushavyr">Install from VS Code Marketplace</a><a href="https://github.com/mathias82/Hushavyr">View source and documentation</a></nav>
+</header>
+<h2>Prepare before going offline</h2><p>Install the extension and download your Ollama model while connected if you want AI explanations. Install optional analyzers in advance. If you also want dependency CVE checks, use <code>Hushavyr: Update Vulnerability Databases (Trivy + OSV)</code> while connected to populate the local databases.</p><h2>Scan source and inspect results</h2><ol><li>Run <code>Hushavyr: Security Scan (No AI)</code> for built-in source checks.</li><li>For a finding you want to understand, run <code>Hushavyr: Explain a Security Finding (Local AI)</code> with the local model available.</li><li>Use <code>Hushavyr: Export Findings as SARIF</code> to review findings in a compatible viewer.</li></ol><p>Offline dependency results reflect the downloaded database snapshot. See the <a href="https://github.com/mathias82/Hushavyr/blob/main/docs/owasp-benchmark.md">project-reported Java OWASP benchmark</a> for the scope of the static checks on that dataset.</p>
+<footer><h2>More Hushavyr guides</h2><ul><li><a href="../local-ai-code-review-vscode/">Local AI Code Review for VS Code</a></li><li><a href="../ollama-code-review-extension/">Ollama Code Review Extension for VS Code</a></li><li><a href="../privacy-first-ai-code-review/">Privacy-First AI Code Review</a></li><li><a href="../free-ai-secret-vulnerability-scanner/">Free AI Secret and Vulnerability Scanner</a></li></ul></footer>
+</main>
+</body>
+</html>

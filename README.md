@@ -42,6 +42,8 @@ This is a brand interpretation, not a literal translation of an existing word.
 
 ## Install
 
+**First review in VS Code:** Install the extension, run **Hushavyr: Setup**, then run **Hushavyr: Review Current File (Local AI)** from the Command Palette. For a model-free check, run **Hushavyr: Security Scan (No AI)** or **Hushavyr: Find Hardcoded Secrets**.
+
 1. Install **Hushavyr** from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=mathias82.hushavyr), or from [Open VSX](https://open-vsx.org/extension/mathias82/hushavyr) for VSCodium, Cursor, Windsurf and Gitpod.
 2. Run **Hushavyr: Setup** from the Command Palette. You pick the model and the analyzers, confirm once, and it does the rest: installs and starts Ollama, downloads the model, and installs Semgrep, Gitleaks, Trivy, OSV-Scanner, FindSecBugs, Bandit and gosec with the Trivy and OSV offline databases. Every command is listed before anything runs. Setup can also start Ollama at every login (macOS LaunchAgent `~/Library/LaunchAgents/dev.hushavyr.ollama.plist`, Linux systemd user unit `hushavyr-ollama.service`, Windows Startup folder `hushavyr-ollama.vbs`), so you do not run `ollama serve` after each restart; delete that file to turn it off. It is not offered when the Ollama installer already starts it. Otherwise run Setup again after a reboot (finished steps are skipped).
    - **macOS:** everything via Homebrew.
@@ -50,6 +52,10 @@ This is a brand interpretation, not a literal translation of an existing word.
 3. Open a project and type `@ai-privacy /review` in Chat, or run **Hushavyr: Review Current File** from the Command Palette.
 
 ![Hushavyr install: install from the Marketplace, run Hushavyr: Setup, pick the model and analyzers, confirm once, and Setup installs Ollama, the model and the analyzers](https://raw.githubusercontent.com/mathias82/Hushavyr/main/docs/media/hushavyr-install.gif)
+
+**Try it on a real task:** Review an uncommitted refactor before committing, check a repository for accidentally committed credentials with optional Gitleaks, or scan a dependency change for known CVEs with the optional scanners and downloaded databases.
+
+See the [local review walkthrough](https://mathias82.github.io/Hushavyr/local-ai-code-review-vscode/) and the [benchmark methodology](https://github.com/mathias82/Hushavyr/blob/main/docs/owasp-benchmark.md). The benchmark measures the configured static checks on the specified fixtures. Local model output should be reviewed separately.
 
 **Full tour** (install, setup and every chat command):
 
