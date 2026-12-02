@@ -7,7 +7,14 @@
 [![CI](https://github.com/mathias82/Hushavyr/actions/workflows/ci.yml/badge.svg)](https://github.com/mathias82/Hushavyr/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Hushavyr is a **free, offline AI code reviewer** and **security scanner (SAST)** for VS Code, Cursor, VSCodium, Windsurf and the terminal. It runs **on your machine** with Ollama, so it is a private alternative to cloud AI code review. It finds bugs, security vulnerabilities (OWASP Top 10, SQL injection, XSS, command injection, path traversal), hardcoded secrets and vulnerable dependencies (CVEs), then explains each finding in the context of your code and **fixes it with local AI**: you see a diff and nothing changes until you approve it. It can prove a fix with a failing test and open the pull request. Your code never goes to a cloud model. The same private AI assistant also runs in **any terminal**: type `hushavyr` to chat about your code, scan it and fix findings, like a local, offline Copilot CLI.
+Hushavyr is a **free, open-source VS Code extension for local AI code review and security scanning**. Review uncommitted changes with Ollama or check for hardcoded secrets without downloading a model. Local review uses Ollama on your machine, and suggested fixes are shown as a diff for approval.
+
+**Start here:** Install from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=mathias82.hushavyr), then open the Command Palette.
+
+- **Scan without an AI model:** Run **Hushavyr: Find Hardcoded Secrets** in an open workspace.
+- **Review a Git diff with Ollama:** Run **Hushavyr: Setup**, then **Hushavyr: Review Uncommitted Changes (Local AI)** in a Git workspace with edits. Setup may download several GB for the model you choose.
+
+Follow the [first-run exercises](https://github.com/mathias82/Hushavyr/blob/main/docs/first-local-review.md) to try both paths on disposable sample code.
 
 ### What it changes on your machine
 
