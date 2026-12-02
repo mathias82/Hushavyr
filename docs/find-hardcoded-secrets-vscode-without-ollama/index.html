@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Find hardcoded secrets in VS Code without Ollama | Hushavyr</title>
+<meta name="description" content="Scan a disposable Python file for a fake password in VS Code, replace the literal with an environment variable, and check the result.">
+<link rel="canonical" href="https://mathias82.github.io/Hushavyr/find-hardcoded-secrets-vscode-without-ollama/">
+<link rel="stylesheet" href="../styles.css">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Find hardcoded secrets in VS Code without Ollama">
+<meta property="og:description" content="Scan a disposable Python file for a fake password in VS Code, replace the literal with an environment variable, and check the result.">
+<meta property="og:url" content="https://mathias82.github.io/Hushavyr/find-hardcoded-secrets-vscode-without-ollama/">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Find hardcoded secrets in VS Code without Ollama","description":"Scan a disposable Python file for a fake password in VS Code, replace the literal with an environment variable, and check the result.","mainEntityOfPage":"https://mathias82.github.io/Hushavyr/find-hardcoded-secrets-vscode-without-ollama/","author":{"@type":"Person","name":"Matthaios Stavrou","url":"https://github.com/mathias82"}}</script>
+</head>
+<body>
+<main>
+<article>
+<header>
+<p><a href="../">Hushavyr home</a></p>
+<h1>Find hardcoded secrets in VS Code without Ollama</h1>
+<p>Scan a disposable Python file for a fake password in VS Code, replace the literal with an environment variable, and check the result.</p>
+</header>
+<h2>Scan a disposable Python file</h2>
+<p>Install <a href="https://marketplace.visualstudio.com/items?itemName=mathias82.hushavyr">Hushavyr from the VS Code Marketplace</a>. Open an empty folder in VS Code and save this example as <code>settings.py</code>. The sample value is fictional.</p>
+<pre><code class="language-python">password = "demo-only-never-a-real-credential"</code></pre>
+<p>Open the Command Palette with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> or <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> on macOS. Run <strong>Hushavyr: Find Hardcoded Secrets</strong>. Check whether the results point to line 1 in <code>settings.py</code>. This workspace scan runs without a model download.</p>
+<h2>Remove the literal and rerun the scan</h2>
+<p>Save the following replacement. If you also execute the Python file, set <code>DEMO_PASSWORD</code> in its process environment. A missing variable raises <code>KeyError</code>.</p>
+<pre><code class="language-python">import os
+
+password = os.environ["DEMO_PASSWORD"]</code></pre>
+<p>Run the same command and compare results for <code>settings.py</code>. If your first scan returns no finding, confirm the file is saved and its folder is the active workspace. A scan can miss credentials, so inspect the diff before committing.</p>
+<h2>Check what was already committed</h2>
+<p>A workspace scan examines the files as they are now. To check earlier commits, run <strong>Hushavyr: Find Secrets in Git History (Gitleaks)</strong> with Gitleaks installed and a Git repository open. If you find a real exposed credential, revoke or rotate it promptly and follow your incident process.</p>
+<p>See the <a href="../free-ai-secret-vulnerability-scanner/">security scanning overview</a> for other checks, the <a href="https://dev.to/mathias82/find-hardcoded-secrets-in-vs-code-without-ollama-3p39">original DEV walkthrough</a> for discussion, or <a href="https://github.com/mathias82/Hushavyr/issues/117">share first-run feedback</a> using the fake sample.</p>
+</article>
+</main>
+</body>
+</html>
