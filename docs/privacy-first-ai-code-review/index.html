@@ -3,21 +3,39 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Privacy-First AI Code Review | Hushavyr</title>
-<meta name="description" content="Understand what stays local during a Hushavyr review and which optional actions can use the network or send approved content to a cloud model.">
+<title>Local AI Code Review and Security Scanning | Hushavyr</title>
+<meta name="description" content="Review private code locally with Ollama and scan for insecure patterns and hardcoded secrets without an AI model. See how to try both workflows with Hushavyr.">
 <link rel="canonical" href="https://mathias82.github.io/Hushavyr/privacy-first-ai-code-review/">
 <link rel="stylesheet" href="../styles.css">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "url": "https://mathias82.github.io/Hushavyr/privacy-first-ai-code-review/", "name": "Privacy-First AI Code Review", "description": "Understand what stays local during a Hushavyr review and which optional actions can use the network or send approved content to a cloud model.", "about": {"@id": "https://mathias82.github.io/Hushavyr/#hushavyr"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebPage","url":"https://mathias82.github.io/Hushavyr/privacy-first-ai-code-review/","name":"Local AI Code Review and Security Scanning","description":"Review private code locally with Ollama and scan for insecure patterns and hardcoded secrets without an AI model. See how to try both workflows with Hushavyr.","about":{"@id":"https://mathias82.github.io/Hushavyr/#hushavyr"}}</script>
 </head>
 <body>
 <main>
 <header>
 <p><a href="../">Hushavyr home</a></p>
-<h1>Privacy-First AI Code Review</h1>
-<p>Understand what stays local during a Hushavyr review and which optional actions can use the network or send approved content to a cloud model.</p>
+<h1>Local AI code review and security scanning</h1>
+<p>Hushavyr is a free, open-source tool for reviewing private code with a local Ollama model and running rule-based security and secret checks on your machine. Install it as an editor extension and use the Command Palette or the bundled terminal command.</p>
 <nav aria-label="Project links"><a href="https://marketplace.visualstudio.com/items?itemName=mathias82.hushavyr">Install from VS Code Marketplace</a><a href="https://github.com/mathias82/Hushavyr">View source and documentation</a></nav>
 </header>
-<h2>Use a local workflow for private repositories</h2><p>Keep the default local-only routing and use Ollama on your machine for code review. To inspect how a specific selection is classified, run <code>Hushavyr: Privacy Preview of Selection</code>. For security or secrets checks without AI, use the built-in scanners from the Command Palette.</p><h2>Know where the network is involved</h2><p>Downloading models and vulnerability databases requires network access. Git operations that publish a branch or PR also contact a remote. The optional cloud escalation flow is disabled by default and requires explicit approval before sending a pseudonymized selection.</p><p>For a team evaluating a private-repository workflow, start with the source and <a href="https://github.com/mathias82/Hushavyr/blob/main/docs/privacy-smoke-test.md">privacy smoke-test procedure</a>, then check your deployment against your own code-handling policy.</p>
+<section>
+<h2>Review a change before you commit</h2>
+<ol>
+<li>Install Hushavyr and run <code>Hushavyr: Setup</code>. Review the proposed downloads and choose a local Ollama model.</li>
+<li>Open a repository with an uncommitted change and run <code>Hushavyr: Review Uncommitted Changes (Local AI)</code>. From a new integrated terminal in the project, you can also run <code>hushavyr /review diff</code>.</li>
+<li>Check the reported lines against the diff and run the project's tests to verify any proposed fix.</li>
+</ol>
+<p>Try the <a href="https://github.com/mathias82/Hushavyr/blob/main/docs/first-local-review.md">rounding regression walkthrough</a> for a reproducible example and expected test output.</p>
+</section>
+<section>
+<h2>Scan for security issues without a model</h2>
+<p>Run <code>Hushavyr: Security Scan (No AI)</code> for built-in source checks, or <code>Hushavyr: Find Hardcoded Secrets</code> to inspect source files for exposed credentials. The terminal equivalent for a source scan is <code>hushavyr /security</code>.</p>
+<p>The <a href="../offline-ai-security-scanner/">offline scanner guide</a> covers these checks. Review the <a href="https://github.com/mathias82/Hushavyr/blob/main/docs/owasp-benchmark.md">Java static analysis benchmark</a> and the <a href="https://github.com/mathias82/Hushavyr/blob/main/docs/review-benchmark.md">local model evaluation</a> for the scope, methodology and limitations of each workflow.</p>
+</section>
+<section>
+<h2>Where does the code go?</h2>
+<p>With the default local routing, AI review sends code to Ollama on the machine running the extension host. Use <code>Hushavyr: Privacy Preview of Selection</code> to see how a selection is classified. Optional cloud escalation is disabled by default and requires explicit approval before sending a pseudonymized selection.</p>
+<p>Downloading models and vulnerability databases requires network access. Publishing a branch or pull request also contacts a Git remote. Teams can verify the behavior using the <a href="https://github.com/mathias82/Hushavyr/blob/main/docs/privacy-smoke-test.md">privacy smoke-test procedure</a>.</p>
+</section>
 <footer><h2>More Hushavyr guides</h2><ul><li><a href="../local-ai-code-review-vscode/">Local AI Code Review for VS Code</a></li><li><a href="../offline-ai-security-scanner/">Offline AI Security Scanner</a></li><li><a href="../ollama-code-review-extension/">Ollama Code Review Extension for VS Code</a></li><li><a href="../free-ai-secret-vulnerability-scanner/">Free AI Secret and Vulnerability Scanner</a></li></ul></footer>
 </main>
 </body>
