@@ -38,6 +38,19 @@ const restrictedPath = /(?:^|\/)(?:\.env(?:\..*)?|secrets?\b|credentials?\b)|\.(
 const coding = /\b(?:java|spring|junit|unit tests?|refactor|debug|function|class|typescript|python|compile)\b/i;
 const document = /\b(?:pdf|document|contract|invoice|report|σύμβαση|έγγραφο)\b/i;
 
+/** An IBAN-shaped match counts only if its ISO 13616 check digits are right, so runs of words and identifiers ("id43 implements id42") are not flagged. */
+function hasIban(text: string): boolean {
+  const re = /\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]){11,30}\b/gi;
+  for (const m of text.matchAll(re)) {
+    const iban = m[0].replace(/ /g, "").toUpperCase();
+    const digits = (iban.slice(4) + iban.slice(0, 4)).replace(/[A-Z]/g, c => String(c.charCodeAt(0) - 55));
+    let rest = 0;
+    for (const d of digits) rest = (rest * 10 + Number(d)) % 97;
+    if (rest === 1) return true;
+  }
+  return false;
+}
+
 /** Conservative classifier: absence of a match is not proof of public data. */
 export function classifyInput(input: ClassificationInput): Decision {
   const reasons: string[] = [];
@@ -45,7 +58,7 @@ export function classifyInput(input: ClassificationInput): Decision {
     ...(input.toolOutputs ?? []), ...(input.retrievedContext ?? [])];
   const combined = [input.prompt, ...attachments.map(a => a.content ?? "")].join("\n");
   const task: Task = coding.test(input.prompt) ? "coding" : document.test(input.prompt) ? "document" : "general";
-  for (const [name, regex] of [...sensitive, ...piiPatterns]) if (regex.test(combined)) reasons.push(name);
+  for (const [name, regex] of [...sensitive, ...piiPatterns]) if (name === "iban" ? hasIban(combined) : regex.test(combined)) reasons.push(name);
   for (const attachment of attachments) {
     if (restrictedPath.test(attachment.path.replace(/\\/g, "/"))) reasons.push("restricted-path");
     if (attachment.label === "internal" || attachment.label === "confidential") reasons.push("restricted-label");

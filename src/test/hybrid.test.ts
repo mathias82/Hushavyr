@@ -354,6 +354,9 @@ test("escalation pseudonymizes, restores locally and blocks secrets, PII and loc
   assert.ok(!sent[0].includes("chargeCustomer"));
   assert.match(ok.text ?? "", /chargeCustomer/);
   assert.ok(audit.includes("cloud-dispatch"));
+  // Runs of pseudonym tokens must not be mistaken for an IBAN.
+  const many = await escalate({ ...base, code: Array.from({ length: 12 }, (_, i) => "class Type" + i + "Name" + " {}").join("\n") + "\nclass UserValidator implements Validator {}" }, deps(true));
+  assert.equal(many.outcome, "sent", String(many.reason ?? many.outcome));
 });
 
 test("edit intent, safe edit parsing and short diff", async () => {
