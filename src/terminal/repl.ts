@@ -1125,31 +1125,40 @@ class Session {
       return;
     }
     if (!this.config.cloudEscalation) { out("Nothing was sent: cloud escalation is off. " + dim("/escalate on allows approved, pseudonymized fragments to be sent to GitHub Copilot.")); return; }
-    const m = /^(\S+?)(?::(\d+)(?:-(\d+))?)?(?:\s+([\s\S]*))?$/.exec(arg);
-    if (!m) throw new Error("Use /escalate <file or folder>[:from-to] [question], e.g. /escalate src/app.ts:10-40 why does this leak?");
-    const target = m[1].length > 1 ? m[1].replace(/\/\*?$/, "") : m[1];
-    const folder = await stat(this.path(target).abs).then(i => i.isDirectory() ? this.path(target) : undefined, () => undefined);
-    let source: {display: string}, code: string, ignored: boolean;
-    if (folder) {
-      if (m[2]) throw new Error(folder.display + " is a folder; a line range works on one file.");
-      const isIgnored = await loadIgnore(this.cwd);
-      const found = await collectFolder(folder.abs, this.cwd, isIgnored);
-      if (!found.files.length) throw new Error("No text files to send in " + folder.display + (found.skipped.length ? " (" + found.skipped.length + " skipped: ignored, too large or a possible secret)" : "") + ".");
-      out(dim("Folder " + folder.display + ": " + found.files.length + " file(s) " + found.files.map(f => f.display).join(", ")));
-      for (const k of found.skipped) out(dim("Left out " + k.display + " (" + k.reason + ")"));
-      source = {display: folder.display};
-      code = found.files.map((f, i) => "@@@ file " + (i + 1) + " @@@\n" + f.text).join("\n\n");
-      ignored = false;
-    } else {
-      const file = await this.readSource(m[1]);
-      const lines = file.text.split(/\r?\n/);
-      const from = m[2] ? Math.max(1, Number(m[2])) : 1, to = m[3] ? Math.min(lines.length, Number(m[3])) : m[2] ? from : lines.length;
-      if (from > to) throw new Error(file.display + " has " + lines.length + " lines; pick a range inside it, e.g. " + file.display + ":1-" + Math.min(lines.length, 40) + ".");
-      source = file;
-      code = lines.slice(from - 1, to).join("\n");
-      ignored = (await loadIgnore(this.cwd))(file.display.split(sep).join("/"));
+    const words = arg.trim().split(/\s+/).filter(Boolean);
+    if (!words.length) throw new Error("Use /escalate <file or folder>... [:from-to] [question], e.g. /escalate src/app.ts:10-40 why does this leak?");
+    const isIgnored = await loadIgnore(this.cwd);
+    const parts: string[] = [], names: string[] = [];
+    let used = 0, ignored = false;
+    for (const word of words) {
+      const m = /^(.+?)(?::(\d+)(?:-(\d+))?)?$/.exec(word)!;
+      const target = m[1].length > 1 ? m[1].replace(/\/\*{0,2}$/, "") : m[1];
+      const found = await stat(this.path(target).abs).then(i => ({dir: i.isDirectory()}), () => undefined);
+      if (!found) { if (used) break; throw new Error(word + " is not a file or folder. Use /escalate <file or folder>... [question]."); }
+      used++;
+      if (found.dir) {
+        const folder = this.path(target);
+        if (m[2]) throw new Error(folder.display + " is a folder; a line range works on one file.");
+        const col = await collectFolder(folder.abs, this.cwd, isIgnored);
+        if (!col.files.length) throw new Error("No text files to send in " + folder.display + (col.skipped.length ? " (" + col.skipped.length + " skipped: ignored, too large or a possible secret)" : "") + ".");
+        out(dim("Folder " + folder.display + ": " + col.files.length + " file(s) " + col.files.map(f => f.display).join(", ")));
+        for (const k of col.skipped) out(dim("Left out " + k.display + " (" + k.reason + ")"));
+        names.push(folder.display);
+        for (const f of col.files) parts.push(f.text);
+      } else {
+        const file = await this.readSource(m[1]);
+        const lines = file.text.split(/\r?\n/);
+        const from = m[2] ? Math.max(1, Number(m[2])) : 1, to = m[3] ? Math.min(lines.length, Number(m[3])) : m[2] ? from : lines.length;
+        if (from > to) throw new Error(file.display + " has " + lines.length + " lines; pick a range inside it, e.g. " + file.display + ":1-" + Math.min(lines.length, 40) + ".");
+        names.push(file.display);
+        parts.push(lines.slice(from - 1, to).join("\n"));
+        if (isIgnored(file.display.split(sep).join("/"))) ignored = true;
+      }
     }
-    const result = await escalate({path: source.display, code, question: m[4] ?? "", localOnly: false, ignored}, {
+    const source = {display: names.join(", ")};
+    const code = parts.length === 1 ? parts[0] : parts.map((t, i) => "@@@ file " + (i + 1) + " @@@\n" + t).join("\n\n");
+    const question = words.slice(used).join(" ");
+    const result = await escalate({path: source.display, code, question, localOnly: false, ignored}, {
       pickModel: async () => ({id: "copilot-cli", label: "GitHub Copilot (Copilot CLI" + (this.config.escalationModel ? ", " + this.config.escalationModel : "") + ")", send: prompt => copilotSend(prompt, signal, this.config.escalationModel)}),
       confirm: async (payload, label) => {
         out(bold("Exact text to send to " + label + " (names and strings are replaced; they are restored only on this machine):"));

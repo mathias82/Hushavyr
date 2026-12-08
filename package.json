@@ -491,7 +491,7 @@
           },
           {
             "name": "escalate",
-            "description": "Opt-in: send only the selected function, pseudonymized and approved by you, to a Copilot model. Type on or off to allow or block it, or `model <id>` (e.g. claude-sonnet-5.5; `model default` resets) to choose the Copilot model instead of picking each time"
+            "description": "Opt-in: send only the selected function, pseudonymized and approved by you, to a Copilot model. Type on or off to allow or block it, or `model <id>` (e.g. claude-sonnet-5.5; `model default` resets) to choose the Copilot model instead of picking each time. Or give one or more files and folders (up to 30000 characters in total) and a question"
           },
           {
             "name": "commit",

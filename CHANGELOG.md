@@ -5,6 +5,7 @@
 - **`/escalate model <id|default>`:** choose the Copilot model for `/escalate` in the terminal and in VS Code Chat (new setting `aiPrivacyRouter.escalationModel`). Without it you pick a model each time. In the terminal, Tab after `/escalate model ` lists model names. You still preview and approve every send.
 - **`/improve <folder>`** (also `src/*`) improves every source file below the folder, up to 30, one at a time. It lists the files and asks once, then each file has its own diff and **Apply** question. Ctrl+C stops.
 - **`/review docs/*`** works like `/review docs/` (a folder runs `/scan`); before, the `*` made it search the project instead. The chat answer to "what can you do?" now also lists `/prove`, `/test`, `/commit`, `/push`, `/pr` and `/escalate`.
+- **`/escalate` takes several files and folders:** `/escalate A.java src/b/ question` (total still up to 30000 characters), so you can pick smaller pieces when a folder is too big.
 - **`/escalate <folder>`:** sends the text files of a folder (for example `/escalate docs/ what is in here?`). The limit is now 30000 characters (was 4000) and, when it is exceeded, the message says how many characters were selected. Ignored files, files with a possible secret, binaries and build folders are left out and listed, and you still see the exact text before you approve.
 
 ## 1.0.29

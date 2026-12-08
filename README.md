@@ -116,7 +116,7 @@ All commands:
 | `/escalate on\|off` | Allow or block sending code to GitHub Copilot. Off by default |
 | `/escalate model <id\|default>` | Choose the Copilot model for `/escalate` (e.g. `claude-sonnet-5.5`); without an id it shows the current one |
 | `/escalate suggest on\|off` | Offer `/escalate` when the local model may be wrong (on by default; asks first, default No) |
-| `/escalate <file or folder>[:from-to] [question]` | A folder sends its text files (up to 30000 characters in total; ignored files, files with a possible secret and build folders are left out and listed). Shows the exact pseudonymized text (names and strings replaced) and sends it through the [Copilot CLI](https://github.com/github/copilot-cli) only if you approve. Every send is logged in `~/.hushavyr/audit` |
+| `/escalate <file or folder>[:from-to]... [question]` | Several files and folders can be given at once. A folder sends its text files (up to 30000 characters in total; ignored files, files with a possible secret and build folders are left out and listed). Shows the exact pseudonymized text (names and strings replaced) and sends it through the [Copilot CLI](https://github.com/github/copilot-cli) only if you approve. Every send is logged in `~/.hushavyr/audit` |
 | `/model [name]` | List installed models, or switch to another one |
 | `/setup` | Install and start Ollama, download the model and install the analyzers (asks first) |
 | `/update-db [auto on\|off]` | Download the latest public CVE databases (Trivy, OSV); `auto on` updates them daily before scans |
