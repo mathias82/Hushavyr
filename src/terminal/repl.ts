@@ -1,15 +1,17 @@
 #!/usr/bin/env node
 /** hushavyr: talk to a local AI about your code in the terminal, scan it, and fix findings behind a diff you approve. Nothing leaves this machine. */
 import {existsSync, statSync} from "node:fs";
-import {mkdir, readFile, stat, writeFile} from "node:fs/promises";
+import {mkdir, readdir, readFile, stat, writeFile} from "node:fs/promises";
 import {homedir, totalmem} from "node:os";
 import {spawn} from "node:child_process";
 import {basename, isAbsolute, join, relative, resolve, sep} from "node:path";
 import {createInterface, Interface} from "node:readline";
 import {scanFolder} from "../cli";
+import {extractSymbols} from "../search/codeSearch";
+import {completePath} from "./pathComplete";
 import {auditDependenciesWithOsv} from "../scan/codeScanners";
 import {MAX_CONTEXT_BYTES, ReviewSource, sourcePrompt} from "../review/context";
-import {editPrompt, editSchema, generateEdit, improveInstruction, parseEdit, parseSummary} from "../fix/codeEdit";
+import {editPrompt, editSchema, generateEdit, improveInstruction, parseEdit, parseSummary, returnedUnchanged} from "../fix/codeEdit";
 import {detectTestProfiles, formatTestReceipt, runRegressionTests, testProfiles} from "../fix/regression";
 import {acceptManifestEdit, dependencyEditInstruction, findDependencyLine, groupVulnerabilities, parseDependencyFinding, planDependencyFix, resolveManifest} from "../deps/dependencyAudit";
 import type {Finding} from "../review/review";
@@ -22,12 +24,13 @@ import {localEndpoint, LocalOllama} from "../model/ollama";
 import {explainFindingPrompt} from "../vscode/reportFindings";
 import {staticReview} from "../scan/staticReview";
 import {addDismissal, dismissalText, fingerprint, loadDismissals, loadTeamRules, withTeamRules} from "../scan/teamMemory";
-import {chatPrompt, chooseModel, closestCommand, COMMANDS, cveDbHint, isWholeProject, completeCommand, diffLines, languageOf, mentionedFiles, movedLine, parseLine, replaceLines} from "./helpers";
+import {chatPrompt, chooseModel, closestCommand, COMMANDS, cveDbHint, isWholeProject, completeCommand, diffLines, languageOf, mentionedFiles, mentionedFolders, movedLine, parseLine, replaceLines} from "./helpers";
 import {terminalSetup} from "./setup";
 import {downloadVulnDatabases, vulnDbsState} from "../deps/vulnDbDownload";
 import {runScanner} from "../scan/externalScanners";
 import {branchCommits, branchExists, formatBranchCommits, formatBranches, listBranches, planPush, pushCurrent, switchBranch, validBranchName} from "../git/branches";
 import {commitChanges, isCommitRequest, pushBranch, wantsPush, createPullRequest, planPullRequest, prBody, secretsInChanges, checkReceipt} from "../git/pullRequest";
+import {workingDiff} from "../git/workingDiff";
 import {draftPrText, type PrText} from "../git/prText";
 import {authorMismatch, keepEmail, mismatchText, useEmail} from "../git/identity";
 import {projectRootFor, runnerFor} from "../fix/proofTarget";
@@ -88,7 +91,7 @@ class Session {
 
   constructor(private config: Config, private client: LocalOllama, private model: string, private readonly endpoint: string, private readonly cwd: string) {
     this.rl = createInterface({input: process.stdin, output: process.stdout, terminal: this.interactive, historySize: 200,
-      completer: (line: string) => [completeCommand(line), line]});
+      completer: (line: string) => /^\/[a-z-]*$/i.test(line) ? [completeCommand(line), line] : completePath(line, this.cwd)});
     this.rl.on("line", line => { this.queue.push(line); this.wake?.(); });
     this.rl.on("close", () => { this.ended = true; this.wake?.(); });
     this.rl.on("SIGINT", () => {
@@ -175,7 +178,12 @@ class Session {
         case "pr": return await this.pullRequest(rest, signal);
         case "commit": return await this.commit(rest, signal);
         case "push": return await this.push();
-        case "gitcommits": return await this.gitCommits();
+        case "diff": {
+          const text = await workingDiff(this.cwd, rest);
+          out(text.split("\n").map(l => /^(\+\+\+|---|diff |index )/.test(l) ? bold(l) : l.startsWith("@@") ? cyan(l) : l.startsWith("+") ? green(l) : l.startsWith("-") ? red(l) : l).join("\n"));
+          return;
+        }
+        case "log": case "commits": case "gitcommits": return await this.gitCommits();
         case "branch": return await this.branch(rest.trim());
         case "branches": return await this.branch("");
         case "prove": return await this.prove(rest, signal);
@@ -263,6 +271,18 @@ class Session {
       bytes += text.length;
       sources.push({path: file, text});
     }
+    const isDir = (p: string): boolean => { try { return statSync(resolve(this.cwd, p)).isDirectory(); } catch { return false; } };
+    for (const dir of mentionedFolders(message, isDir)) {
+      const names = (await readdir(resolve(this.cwd, dir), {withFileTypes: true})).filter(e => e.isFile()).map(e => e.name).sort();
+      for (const name of names) {
+        const file = dir + "/" + name;
+        if (sources.some(s => s.path === file)) continue;
+        const text = await readFile(resolve(this.cwd, file), "utf8").catch(() => "");
+        if (!text || text.includes("\0") || bytes + text.length > MAX_CONTEXT_BYTES) { out(dim("(skipped " + file + ": too large or not text)")); continue; }
+        bytes += text.length;
+        sources.push({path: file, text});
+      }
+    }
     let context = "";
     if (sources.length) out(dim("Including " + sources.map(s => s.path).join(", ")));
     else ({context} = await this.projectContext(message, sources, signal));
@@ -330,6 +350,8 @@ class Session {
     const words = arg.trim().split(/\s+/).filter(Boolean);
     if (words.length && (await stat(this.path(words[0]).abs).catch(() => undefined))?.isFile()) return {file: await this.readSource(words[0]), request: words.slice(1).join(" ")};
     if (!words.length) throw new Error("Name a file, a class or method, or describe the code.");
+    if ((await stat(this.path(words[0]).abs).catch(() => undefined))?.isDirectory()) throw new Error(words[0] + " is a folder. Name a file, or a class or method in it, for example: " + words[0].replace(/\/+$/, "") + "/File.ext.");
+    if (/[\\/]$/.test(words[0])) throw new Error(words[0] + " does not exist in " + (basename(this.cwd) || ".") + ". Press Tab after the command to complete folder names.");
     const finder = await this.finder();
     // A file name without its folder ("verify-context.sh"), or with a typo ("verfy-context"): look for it in the project.
     const byFileName = async (): Promise<{file: {abs: string; display: string; text: string}; request: string} | undefined | "none"> => {
@@ -703,11 +725,22 @@ class Session {
     else out("Discarded. " + f.display + " is unchanged.");
   }
 
+  /** "/improve 37 [focus]": the method around finding 37 (or the whole file when no method fits) is improved, with the finding as the focus. */
+  private async findingTarget(arg: string): Promise<{file: {abs: string; display: string; text: string}; hit?: SearchHit; request: string}> {
+    const f = this.finding(arg);
+    if (!f.title && parseDependencyFinding(f.message)) throw new Error("Finding " + /^\d+/.exec(arg)![0] + " is a dependency: use /fix " + /^\d+/.exec(arg)![0] + ".");
+    const file = await this.readSource(f.path);
+    const symbol = extractSymbols(file.display, file.text).filter(x => x.kind === "function" && x.line <= f.line && f.line <= x.endLine).sort((a, b) => (a.endLine - a.line) - (b.endLine - b.line))[0];
+    const focus = arg.replace(/^\d+\s*/, "").trim();
+    return {file, hit: symbol && {...symbol, score: 1, via: "name" as const},
+      request: "Fix this finding at line " + f.line + ": " + f.message.split("\n")[0] + (focus ? ". " + focus : "") + ". Change only what the finding needs."};
+  }
+
   private async edit(arg: string, signal: AbortSignal, improve = false): Promise<void> {
     if (improve && !arg.trim()) throw new Error("Name what to improve, for example: /improve src/app.ts, or /improve OrderService.calculateTotal error handling");
     if (!improve && arg.trim().split(/\s+/).length < 2) throw new Error("Say what to change, for example: /edit src/app.ts add input validation to createUser, or /edit OrderService.calculateTotal handle an empty order");
     await this.ensureModel(signal);
-    const target = await this.resolveTarget(arg, signal, true);
+    const target = improve && /^\d+(?:\s|$)/.test(arg.trim()) ? await this.findingTarget(arg.trim()) : await this.resolveTarget(arg, signal, true);
     if (!target) return;
     const {file, hit} = target;
     const request = improve ? improveInstruction(target.request) : target.request.trim() || arg;
@@ -717,7 +750,7 @@ class Session {
     const prompt = editPrompt(file.display + (hit ? " lines " + part.startLine + "-" + part.endLine : ""), languageOf(file.abs), part.text, request);
     const {raw, text: changed} = await generateEdit(p => this.client.generate(p, {schema: editSchema, signal, maxTokens: 12288}), prompt, part.text, !improve);
     if (signal.aborted) return;
-    if (!changed) { out(yellow("The local model did not return a usable change. Nothing was changed.")); return; }
+    if (!changed) { out(yellow(returnedUnchanged(raw, part.text) ? "The model found nothing to " + (improve ? "improve" : "change") + " here. Nothing was changed." : "The local model did not return a usable change. Nothing was changed.")); return; }
     const lines = file.text.split("\n");
     const updated = hit ? [...lines.slice(0, part.startLine - 1), ...keepIndent(part.text, changed.replace(/\n$/, "")).split("\n"), ...lines.slice(part.endLine)].join("\n") : changed;
     for (const note of parseSummary(raw)) out("  • " + note);

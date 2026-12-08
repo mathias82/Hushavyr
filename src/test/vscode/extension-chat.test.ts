@@ -206,7 +206,7 @@ test("chat /help lists every chat command from package.json; the SCM commit-mess
   const pkg = require("../../../package.json");
   const help: string = require("../../vscode/chatParticipant").chatHelp(pkg);
   for (const c of pkg.contributes.chatParticipants[0].commands as {name: string}[]) assert.match(help, new RegExp("\\| `/" + c.name + "` \\|"), c.name);
-  for (const name of ["commit", "push", "gitcommits", "branch", "pr", "help"]) assert.match(help, new RegExp("`/" + name + "`"), name);
+  for (const name of ["commit", "push", "diff", "commits", "branch", "pr", "help"]) assert.match(help, new RegExp("`/" + name + "`"), name);
   assert.ok(pkg.contributes.menus["scm/title"].some((m: {command: string}) => m.command === "aiPrivacyRouter.generateCommitMessage"));
   assert.ok(pkg.activationEvents.includes("onCommand:aiPrivacyRouter.generateCommitMessage"));
 });

@@ -4,7 +4,7 @@
   "author": "Matthaios Stavrou",
   "publisher": "mathias82",
   "description": "Free, private AI code review and security scanner for VS Code. Runs locally with Ollama: finds bugs, OWASP vulnerabilities (SQL injection, XSS), leaked secrets and dependency CVEs, fixes them behind a diff you approve, also from the terminal (`hushavyr`). Your code never leaves your machine; nothing is installed or downloaded without your approval.",
-  "version": "1.0.30",
+  "version": "1.0.31",
   "private": true,
   "engines": {
     "vscode": "^1.90.0"
@@ -501,8 +501,12 @@
             "description": "List every @ai-privacy command and what it does"
           },
           {
-            "name": "gitcommits",
-            "description": "List the commits of the current branch (only those not yet on main when you are on another branch)"
+            "name": "diff",
+            "description": "Show the uncommitted changes (git diff against HEAD), for the whole project or one file"
+          },
+          {
+            "name": "commits",
+            "description": "List the commits of the current branch (only those not yet on main when you are on another branch); to commit your changes use /commit"
           },
           {
             "name": "branches",

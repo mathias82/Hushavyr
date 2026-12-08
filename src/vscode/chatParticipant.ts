@@ -11,7 +11,7 @@ import {escalationBlockers, offerEscalation, setCloudEscalation} from "../escala
 import {answerDifficulty, escalationFragment, reviewDifficulty} from "../review/difficulty";
 import {EditTarget, runEdit} from "../fix/editFlow";
 import {improveInstruction, isEditRequest} from "../fix/codeEdit";
-import {changeBranch, openPullRequest, pushBranchFlow, showBranchCommits} from "./prFlow";
+import {changeBranch, openPullRequest, pushBranchFlow, showBranchCommits, showWorkingDiff} from "./prFlow";
 import {loadIgnore} from "../scan/teamMemory";
 import {LocalOllama} from "../model/ollama";
 import {asksForExplanation, formatReview, inlineText, modelHint} from "../review/review";
@@ -138,7 +138,8 @@ export function registerChatParticipant(context: vscode.ExtensionContext, review
       return;
     }
     if (request.command === "help") { stream.markdown(chatHelp()); return; }
-    if (request.command === "gitcommits") { await showBranchCommits(text => stream.markdown(text)); return; }
+    if (request.command === "diff") { await showWorkingDiff(request.prompt, text => stream.markdown(text)); return; }
+    if (request.command === "commits") { await showBranchCommits(text => stream.markdown(text)); return; }
     if (request.command === "branches") { await changeBranch("", text => stream.markdown(text)); return; }
     if (request.command === "branch") { await changeBranch(request.prompt.trim(), text => stream.markdown(text)); return; }
     if (request.command === "push") { await pushBranchFlow(text => stream.markdown(text)); return; }

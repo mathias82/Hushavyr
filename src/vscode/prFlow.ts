@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import {commitChanges, createPullRequest, planPullRequest, pushBranch, secretsInChanges} from "../git/pullRequest";
+import {workingDiff} from "../git/workingDiff";
 import {branchCommits, branchExists, formatBranchCommits, formatBranches, listBranches, planPush, pushCurrent, switchBranch, validBranchName} from "../git/branches";
 import {draftPrText, type PrText} from "../git/prText";
 import {authorMismatch, keepEmail, mismatchText, useEmail} from "../git/identity";
@@ -93,6 +94,14 @@ function gitFolder(say: (text: string) => void): string | undefined {
   say("Open a trusted local repository folder first.");
 }
 const block = (text: string) => "```\n" + text.replace(/```/g, "ˋˋˋ") + "\n```\n";
+
+/** Chat /diff: uncommitted changes, optionally for one file. */
+export async function showWorkingDiff(path: string, say: (text: string) => void): Promise<void> {
+  const root = gitFolder(say);
+  if (!root) return;
+  const text = await workingDiff(root, path);
+  say(/^(No uncommitted|This folder|git diff failed)/.test(text) ? text : "```diff\n" + text.replace(/```/g, "ˋˋˋ") + "\n```\n");
+}
 
 /** Chat /gitcommits: the commits of the current branch. */
 export async function showBranchCommits(say: (text: string) => void): Promise<void> {

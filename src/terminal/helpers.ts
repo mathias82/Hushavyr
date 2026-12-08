@@ -9,7 +9,7 @@ export const COMMANDS: readonly TerminalCommand[] = [
   {name: "review", usage: "/review <file|name|folder|diff>", help: "Local AI review of a file, class or method (name or description): bugs and security issues, with static rules (a folder runs /scan; diff reviews only the methods you changed)", examples: ["/review src/Order.java   review a file", "/review OrderService.total   a class or method by name (typos allowed)", "/review \"where we charge the card\"   by description", "/review src/   a folder runs /scan", "/review diff   only the methods you changed since the last commit"]},
   {name: "explain", usage: "/explain [file|folder|name|N] [question]", help: "Explain the project, a folder, a file, a class or method, or finding N from the last report", examples: ["/explain   the whole project (also: /explain the project)", "/explain scripts   a folder", "/explain src/app.ts   a file", "/explain OrderService why is total wrong?   a class or method, with a question", "/explain 2   finding 2 of the last report"]},
   {name: "fix", usage: "/fix <N>", help: "Fix finding N with local AI: shows a diff, changes the file only after you approve", examples: ["/fix 2   fix finding 2: diff, then y/N"]},
-  {name: "improve", usage: "/improve <file|name> [focus]", help: "Let local AI improve a file, class or method (bugs, edge cases, leaks, clarity): shows a diff, changes it only after you approve", examples: ["/improve OrderService.total", "/improve src/app.ts error handling   with a focus"]},
+  {name: "improve", usage: "/improve <file|name|N> [focus]", help: "Let local AI improve a file, class or method (bugs, edge cases, leaks, clarity): shows a diff, changes it only after you approve", examples: ["/improve OrderService.total", "/improve src/app.ts error handling   with a focus", "/improve 3   the method around finding 3"]},
   {name: "edit", usage: "/edit <file|name> <request>", help: "Change a file, class or method as you ask (OrderService.total, typos allowed): shows a diff, changes it only after you approve", examples: ["/edit OrderService.total round to 2 decimals", "/edit src/app.ts add input validation"]},
   {name: "find", usage: "/find <name|description>", help: "Find a class or method in this project by name (typos allowed), by meaning, or with the local model", examples: ["/find order servce   by name, typos allowed", "/find where passwords are hashed   by meaning"]},
   {name: "dismiss", usage: "/dismiss <N> [reason]", help: "Hide finding N as not a real issue (shared with the team in .hushavyr/dismissed.json)", examples: ["/dismiss 3 test data only"]},
@@ -26,7 +26,8 @@ export const COMMANDS: readonly TerminalCommand[] = [
   {name: "prove", usage: "/prove <N|file bug>", help: "Red/green proof in offline Docker: a failing test, then a fix that makes it pass", examples: ["/prove 2   finding 2", "/prove src/cart.js total ignores discounts"]},
   {name: "commit", usage: "/commit [message]", help: "Commit all changes on the current branch, message written by the local model (asks first, blocks secrets, no push)", examples: ["/commit   the local model writes the message from the diff", "/commit fix: null check in total   your own message", "commit and push   (plain text) commit, then push"]},
   {name: "push", usage: "/push", help: "Push the current branch's commits to origin, no pull request (asks first; uncommitted changes stay local)", examples: ["/push   push the current branch (asks first)"]},
-  {name: "gitcommits", usage: "/gitcommits", help: "List the commits of the current branch (only those not yet on main when you are on another branch)", examples: ["/gitcommits   commits on this branch"]},
+  {name: "diff", usage: "/diff [file]", help: "Show the uncommitted changes (git diff against HEAD), for the whole project or one file", examples: ["/diff", "/diff admin-service/pom.xml"]},
+  {name: "commits", usage: "/commits", help: "List the commits of the current branch (only those not yet on main when you are on another branch). Also /log and /gitcommits; to commit your changes use /commit", examples: ["/commits   commits on this branch"]},
   {name: "branches", usage: "/branches", help: "List all branches: * marks the current one; also those only on origin"},
   {name: "branch", usage: "/branch [name]", help: "List branches, or switch to one (asks before creating a new one; uncommitted changes come along)", examples: ["/branch   list branches", "/branch feature/login   switch, or create it (asks first)"]},
   {name: "pr", usage: "/pr [title]", help: "Commit the changes, push a branch and open a pull request (asks first, blocks secrets)", examples: ["/pr   the local model writes the commit, title and description", "/pr Fix login timeout   your own title"]},
@@ -89,6 +90,18 @@ export function mentionedFiles(text: string, exists: (path: string) => boolean, 
   for (const raw of text.match(/@?[\w./\\-]*\.[A-Za-z0-9]{1,6}\b/g) ?? []) {
     const path = raw.replace(/^@/, "");
     if (!found.includes(path) && exists(path)) found.push(path);
+    if (found.length >= max) break;
+  }
+  return found;
+}
+
+/** Folders a message names on purpose (".ai-context/*", "docs/", "@src"), existing per `isDir`; plain words such as "src" in a sentence are not folders. */
+export function mentionedFolders(text: string, isDir: (path: string) => boolean, max = 3): string[] {
+  const found: string[] = [];
+  for (const token of text.split(/\s+/)) {
+    const path = token.replace(/^@/, "").replace(/[,.;:)]+$/, "").replace(/\/\*{1,2}$/, "").replace(/\/+$/, "");
+    if (!path || !(token.startsWith("@") || token.startsWith(".") || token.includes("/")) || !/^[\w.\/\\-]+$/.test(path)) continue;
+    if (!found.includes(path) && isDir(path)) found.push(path);
     if (found.length >= max) break;
   }
   return found;

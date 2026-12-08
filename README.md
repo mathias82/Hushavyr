@@ -108,7 +108,8 @@ All commands:
 | `/prove <N\|file bug>` | Red/green proof in an offline Docker container: a regression test that fails, then a fix that makes it pass. You approve both, and the verified patch reaches your files only on `y` |
 | `/commit [message]` | Commit all changes on the current branch (also the first commit of a new repository). The local model writes the message unless you give one; asks first, stops on secrets, does not push |
 | `/push` | Push the current branch to origin (creates it there the first time); asks first, no new commit. Plain text `commit and push` does both |
-| `/gitcommits` | List the commits on the current branch that are not on the main branch |
+| `/diff [file]` | Show the uncommitted changes (git diff against HEAD), for the whole project or one file |
+| `/commits` | List the commits on the current branch that are not on the main branch (terminal also accepts `/log` and `/gitcommits`) |
 | `/branches` | List all branches: `*` marks the current one; also those only on origin |
 | `/branch [name]` | Switch to a branch; asks before creating it, uncommitted changes come along. Without a name it lists them |
 | `/pr [title]` | Commit on a **new branch**, push it and open a pull request with `gh`, after you confirm. The local model writes commit, title and description unless you give a title. In a new repository it first pushes an empty "Initial commit" as the base. Stops if a changed file looks like it has a secret |
@@ -185,7 +186,8 @@ Type `@ai-privacy` in VS Code Chat, then one of these commands. They are the sam
 | `/undo` | Restores the file changed by the last fix or edit (if you did not change it since) |
 | `/commit [message]` or plain `commit` | Commits your changes on the current branch with a message the local model writes from the diff. Asks first and stops on secrets. Works in a new repository too. Plain `commit and push` (or the **Commit and push** button) also pushes. |
 | `/push` | Pushes the current branch to origin, after you confirm. |
-| `/gitcommits` | Commits on the current branch that are not on the main branch. |
+| `/diff [file]` | Shows the uncommitted changes, for the whole project or one file. |
+| `/commits` | Commits on the current branch that are not on the main branch. |
 | `/branches` | Lists all branches. |
 | `/branch [name]` | Switches branch; asks before creating it. |
 | `/help` | Every chat command and what it does. |

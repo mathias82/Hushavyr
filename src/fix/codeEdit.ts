@@ -58,7 +58,7 @@ export function codeBlock(text: string): string | undefined {
   return /```[\w-]*\n([\s\S]*?)\n```/.exec(text)?.[1];
 }
 
-function returnedUnchanged(raw: string, original: string): boolean {
+export function returnedUnchanged(raw: string, original: string): boolean {
   try {
     const content = (JSON.parse(raw) as {content?: unknown}).content;
     return typeof content === "string" && content.replace(/\r\n/g, "\n").trimEnd() === original.replace(/\r\n/g, "\n").trimEnd();

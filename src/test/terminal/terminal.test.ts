@@ -493,3 +493,38 @@ test("dependencies with no manifest say there is nothing to check", async () => 
   const {totals} = await auditDependenciesWithOsv(dir);
   assert.deepEqual(totals, ["dependencies: nothing to check (No supported dependency manifest found)"]);
 });
+
+test("tab completion offers files and folders for the last word, skipping build and dependency folders", async () => {
+  const {completePath} = await import("../../terminal/pathComplete");
+  const dir = await mkdtemp(join(tmpdir(), "hushavyr-tab-"));
+  await mkdir(join(dir, "src"));
+  await mkdir(join(dir, "node_modules"));
+  await writeFile(join(dir, "src", "app.ts"), "");
+  await writeFile(join(dir, "src", "api.ts"), "");
+  assert.deepEqual(completePath("/improve s", dir), [["src/"], "s"]);
+  assert.deepEqual(completePath("/improve src/ap", dir), [["src/api.ts", "src/app.ts"], "src/ap"]);
+  assert.deepEqual(completePath("/improve n", dir), [[], "n"]);
+});
+
+test("a message that names a folder (.ai-context/*, docs/, @src) includes it; plain words do not", async () => {
+  const {mentionedFolders} = await import("../../terminal/helpers");
+  const dirs = new Set([".ai-context", "docs", "src"]);
+  const isDir = (p: string) => dirs.has(p);
+  assert.deepEqual(mentionedFolders("use .ai-context/* to read architecture", isDir), [".ai-context"]);
+  assert.deepEqual(mentionedFolders("read docs/ and @src.", isDir), ["docs", "src"]);
+  assert.deepEqual(mentionedFolders("what is in src today", isDir), []);
+});
+
+test("hushavyr: a folder that does not exist is reported, a folder named in /improve is refused, and a mentioned folder is sent to the model", async () => {
+  const {server, endpoint, prompts} = await fakeOllama();
+  try {
+    const dir = await mkdtemp(join(tmpdir(), "hushavyr-repl-"));
+    await mkdir(join(dir, "notes"));
+    await writeFile(join(dir, "notes", "arch.md"), "ARCH-MARKER layered design\n");
+    const output = await session(dir, endpoint, ["/improve src/", "/improve notes", "what is the design? use notes/*"]);
+    assert.match(output, /src\/ does not exist/);
+    assert.match(output, /notes is a folder/);
+    assert.match(output, /Including notes\/arch\.md/);
+    assert.ok(prompts.some(p => p.includes("ARCH-MARKER")), "chat prompt carries the folder's files");
+  } finally { server.close(); }
+});

@@ -144,7 +144,7 @@ async function auditManifests(root:string,signal?:AbortSignal):Promise<Dependenc
  const lockHint="package.json has no lockfile; run npm install --package-lock-only so npm packages can be checked";
  if(!manager)return {status:"unsupported",findings:0,note:npmWithoutLock?lockHint:"No supported dependency manifest found"};
  try{
-  const {stdout}=await exec("trivy",["fs","--offline-scan","--skip-db-update","--skip-java-db-update","--scanners","vuln","--list-all-pkgs","--format","json","--quiet","."],{
+  const {stdout}=await exec("trivy",["fs","--offline-scan","--skip-db-update","--skip-java-db-update","--scanners","vuln","--list-all-pkgs","--skip-dirs","**/target","--skip-dirs","**/node_modules","--skip-dirs","**/build","--skip-dirs","**/dist","--skip-dirs","**/out","--format","json","--quiet","."],{
    cwd:root,timeout:120000,maxBuffer:128*1024*1024,windowsHide:true,signal,
    env:{...process.env,TRIVY_DISABLE_VEX_NOTICE:"true"}
   });
@@ -210,7 +210,7 @@ export function parseMarkerMessage(message:string):{id:string;pkg:string;install
 /** Writes a CycloneDX SBOM locally; no network access. */
 export async function exportSbom(root:string,output:string,signal?:AbortSignal):Promise<{ok:boolean;note:string}>{
  try{
-  await exec("trivy",["fs","--offline-scan","--skip-db-update","--skip-java-db-update","--format","cyclonedx","--output",output,"--quiet","."],{cwd:root,timeout:120000,windowsHide:true,signal});
+  await exec("trivy",["fs","--offline-scan","--skip-db-update","--skip-java-db-update","--format","cyclonedx","--skip-dirs","**/target","--skip-dirs","**/node_modules","--skip-dirs","**/build","--skip-dirs","**/dist","--skip-dirs","**/out","--output",output,"--quiet","."],{cwd:root,timeout:120000,windowsHide:true,signal});
   return {ok:true,note:"SBOM written locally"};
  }catch(e){return {ok:false,note:(e as NodeJS.ErrnoException).code==="ENOENT"?"Install Trivy first":"SBOM export failed"}}
 }
