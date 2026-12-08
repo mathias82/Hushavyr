@@ -43,6 +43,7 @@ import {answerDifficulty, Difficulty, escalationFragment, reviewDifficulty} from
 import {writeRetainedAuditEvent} from "../escalation/audit";
 import {loadIgnore} from "../scan/teamMemory";
 import {copilotSend, validModelId} from "./copilot";
+import {blockedMessage, HerdrReporter} from "./herdr";
 import {describeHit, findFilesByName, keepIndent, SearchHit} from "../search/codeSearch";
 import {CodeFinder, EMBED_MODEL, looksLikeCodeQuestion, identifierMentions, isProjectQuestion, projectOverview} from "../search/projectContext";
 
@@ -88,6 +89,8 @@ class Session {
   private readonly interactive = !!(process.stdin.isTTY && process.stdout.isTTY);
   private finderCache?: CodeFinder;
   private meaningOffered = false;
+  /** Reports idle, working and blocked to Herdr when running inside a Herdr pane; does nothing elsewhere. */
+  readonly herdr = new HerdrReporter();
 
   constructor(private config: Config, private client: LocalOllama, private model: string, private readonly endpoint: string, private readonly cwd: string) {
     this.rl = createInterface({input: process.stdin, output: process.stdout, terminal: this.interactive, historySize: 200,
@@ -123,7 +126,9 @@ class Session {
   private declinedByCommand = false;
   private async ask(question: string, yes = false): Promise<boolean> {
     const hint = yes ? " [Y/n] " : " [y/N] ";
+    this.herdr.state("blocked", blockedMessage(question));
     const answer = await this.reply(bold(question) + hint);
+    this.herdr.state("working");
     if (!this.interactive && !this.declinedByCommand) out(question + hint + (answer ?? ""));
     // Enter takes the default; closed input (undefined) never counts as yes.
     if (yes && answer !== undefined && !answer.trim()) return true;
@@ -132,12 +137,15 @@ class Session {
 
   async loop(): Promise<void> {
     for (;;) {
+      this.herdr.state("idle");
       const line = await this.read(cyan("hushavyr") + dim(" › "), "ready");
       if (line === undefined) break;
       this.exitArmed = false;
+      this.herdr.state("working");
       if (await this.run(line) === "exit") break;
     }
     this.rl.close();
+    await this.herdr.release();
   }
 
   /** Runs one line; returns "exit" when the user quits. */
@@ -1195,7 +1203,9 @@ async function main(argv: string[]): Promise<void> {
   const client = new LocalOllama({model: chosen, endpoint, timeoutMs: 300_000, contextTokens: totalmem() / 1024 ** 3 < 12 ? 8192 : undefined});
   const session = new Session(config, client, chosen, endpoint, process.cwd());
   if (rest.length) {
+    session.herdr.state("working");
     const status = await session.run(rest.join(" "));
+    await session.herdr.release();
     process.exitCode = status === "exit" ? 0 : process.exitCode;
     process.stdin.destroy();
     return;
