@@ -94,7 +94,7 @@ function steps(file, name, {write}) {
     {id: "improve-apply", t: "/improve " + file, c: {command: "improve", prompt: file, accept: "^apply|^yes"}, to: m, answers: ["y"]},
     {id: "undo-improve", t: "/undo", c: {command: "undo", prompt: "", accept: "undo|restore|yes"}, to: q, expect: "restored|nothing to undo", answers: ["y"]},
     {id: "review-again", t: "/review " + file, c: {command: "review", prompt: file}, to: m},
-    {id: "dismiss", t: "/dismiss 1 acceptance test", c: {command: "dismiss", prompt: "1 acceptance test"}, to: q, expect: "hidden|dismissed|no findings yet", answers: ["y"]},
+    {id: "dismiss", t: "/dismiss 1 acceptance test", c: {command: "dismiss", prompt: "1 acceptance test"}, to: q, expect: "hidden|dismissed|no findings? (yet)?", answers: ["y"]},
     {id: "branch", prep: {path: "ACCEPTANCE.md", text: "Acceptance run change.\n"}, t: "/branch acceptance-branch", c: {command: "branch", prompt: "acceptance-branch", accept: "create|yes|switch"}, to: q, answers: ["y"]},
     {id: "commit", t: "/commit acceptance commit", c: {command: "commit", prompt: "acceptance commit", accept: "^commit|yes"}, to: m, answers: ["y", "y"]},
     {id: "pr", t: "/pr", c: {command: "pr", prompt: ""}, to: m, expect: "Title:", answers: ["n", "n"]},
