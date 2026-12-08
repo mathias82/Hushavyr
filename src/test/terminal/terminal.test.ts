@@ -6,7 +6,7 @@ import {AddressInfo} from "node:net";
 import {chmod, mkdir, mkdtemp, readFile, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
-import {chooseModel, COMMANDS, completeCommand, cveDbHint, diffLines, mentionedFiles, movedLine, parseLine, replaceLines} from "../../terminal/helpers";
+import {chooseModel, COMMANDS, completeCommand, completeEscalationModel, cveDbHint, diffLines, mentionedFiles, movedLine, parseLine, replaceLines} from "../../terminal/helpers";
 import {onPath, profileFile, shimPath, shimScript, writeShim} from "../../terminal/shim";
 import {copilotArgs, resolveCopilot} from "../../terminal/copilot";
 import {blockedMessage, HerdrReporter, HerdrRun} from "../../terminal/herdr";
@@ -31,6 +31,8 @@ test("terminal lines: slash commands with aliases, chat text, and Tab completion
   assert.deepEqual(parseLine("what does src/app.ts do?"), {rest: "what does src/app.ts do?"});
   assert.deepEqual(completeCommand("/se"), ["/security", "/secrets", "/setup"]);
   assert.deepEqual(completeCommand("hello /se"), []);
+  assert.deepEqual(completeEscalationModel("/escalate model cl"), [["claude-sonnet-5.5", "claude-opus-5.5", "claude-haiku-5.5"], "cl"]);
+  assert.equal(completeEscalationModel("/escalate on"), undefined);
 });
 
 test("terminal model: the configured one, else the machine's best if downloaded, else a downloaded code model", () => {
@@ -531,7 +533,7 @@ test("a message that names a folder (.ai-context/*, docs/, @src) includes it; pl
   assert.deepEqual(mentionedFolders("what is in src today", isDir), []);
 });
 
-test("hushavyr: a folder that does not exist is reported, a folder named in /improve is refused, and a mentioned folder is sent to the model", async () => {
+test("hushavyr: a folder that does not exist is reported, a folder named in /improve without source files is reported, and a mentioned folder is sent to the model", async () => {
   const {server, endpoint, prompts} = await fakeOllama();
   try {
     const dir = await mkdtemp(join(tmpdir(), "hushavyr-repl-"));
@@ -539,7 +541,7 @@ test("hushavyr: a folder that does not exist is reported, a folder named in /imp
     await writeFile(join(dir, "notes", "arch.md"), "ARCH-MARKER layered design\n");
     const output = await session(dir, endpoint, ["/improve src/", "/improve notes", "what is the design? use notes/*"]);
     assert.match(output, /src\/ does not exist/);
-    assert.match(output, /notes is a folder/);
+    assert.match(output, /No source files below notes/);
     assert.match(output, /Including notes\/arch\.md/);
     assert.ok(prompts.some(p => p.includes("ARCH-MARKER")), "chat prompt carries the folder's files");
   } finally { server.close(); }
@@ -658,4 +660,17 @@ test("hushavyr inside a Herdr pane reports idle, working, blocked for each cloud
   const plain = await session(dir, "http://127.0.0.1:9", ["/escalate off", "exit"], {HUSHAVYR_COPILOT: fakeCopilot});
   assert.match(plain, /Cloud escalation is off/);
   assert.equal((await readFile(log, "utf8")).trim().split("\n").length, calls.length, "nothing reported outside Herdr");
+});
+
+test("inside the Herdr app (HC_TERMINAL_ID) Hushavyr reports through OSC 7501, and HUSHAVYR_HERDR=off silences it", async () => {
+  const written: string[] = [];
+  const app = new HerdrReporter({HC_TERMINAL_ID: "t1p"}, async () => undefined, Date.now, 1500, t => { written.push(t); });
+  assert.equal(app.enabled, true);
+  app.state("idle"); app.state("idle"); app.state("working"); app.state("blocked", "ignored");
+  await app.release(); await app.release();
+  assert.deepEqual(written, ["idle", "working", "blocked"].map(s => "\x1b]7501;state=" + s + ":app=hushavyr\x1b\\").concat("\x1b]7501;state=clear\x1b\\"));
+  const off: string[] = [];
+  const quiet = new HerdrReporter({HC_TERMINAL_ID: "t1p", HUSHAVYR_HERDR: "off"}, async () => undefined, Date.now, 1500, t => { off.push(t); });
+  quiet.state("working"); await quiet.release();
+  assert.deepEqual(off, []);
 });

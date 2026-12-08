@@ -371,6 +371,11 @@
           "default": false,
           "description": "Allow /escalate to send a selected, pseudonymized function to a Copilot model after you preview and approve the exact payload. Off by default; secrets, PII, sensitive and ignored files are always blocked."
         },
+        "aiPrivacyRouter.escalationModel": {
+          "type": "string",
+          "default": "",
+          "description": "Copilot model id or family used by /escalate (for example claude-sonnet-5.5). Empty means you pick a model each time. You still preview and approve the exact payload."
+        },
         "aiPrivacyRouter.suggestEscalation": {
           "type": "string",
           "enum": [
@@ -486,7 +491,7 @@
           },
           {
             "name": "escalate",
-            "description": "Opt-in: send only the selected function, pseudonymized and approved by you, to a Copilot model. Type on or off to allow or block it"
+            "description": "Opt-in: send only the selected function, pseudonymized and approved by you, to a Copilot model. Type on or off to allow or block it, or `model <id>` (e.g. claude-sonnet-5.5; `model default` resets) to choose the Copilot model instead of picking each time"
           },
           {
             "name": "commit",

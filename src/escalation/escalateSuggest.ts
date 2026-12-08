@@ -61,7 +61,7 @@ async function escalateUnsure(id: string, context: vscode.ExtensionContext): Pro
   try {
     const result = await escalate({path: fragment.path, code: fragment.code, question: fragment.question,
       localOnly: escalationBlockers(fresh).length > 0, ignored}, {
-      pickModel: () => pickCopilotModel(source.token, "Choose the Copilot model for this pseudonymized fragment"),
+      pickModel: () => pickCopilotModel(source.token, "Choose the Copilot model for this pseudonymized fragment", vscode.workspace.getConfiguration("aiPrivacyRouter").get<string>("escalationModel", "")),
       confirm: (payload, label) => confirmPublicPayload(payload, label, source.token),
       audit: event => writeRetainedAuditEvent(context.globalStorageUri.fsPath + "/audit", event),
       cancelled: () => source.token.isCancellationRequested

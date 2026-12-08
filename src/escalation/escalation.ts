@@ -5,7 +5,7 @@ import {AuditEvent} from "./audit";
 import {guardedCloudTransfer} from "./cloudTransfer";
 import {PublicModel} from "./routing";
 
-export const MAX_ESCALATION_CHARS = 4000;
+export const MAX_ESCALATION_CHARS = 30000;
 const KEYWORDS = new Set(("abstract and as assert async await boolean break byte case catch char class const continue def default del do " +
   "double elif else enum except export extends false final finally float for from function func go if implements import in instanceof " +
   "int interface is lambda let long new nil none not null or package pass private protected public raise return self short static " +
@@ -48,7 +48,7 @@ export function escalationBlock(input: EscalationInput): string | undefined {
   if (input.localOnly) return "this workspace is local-only";
   if (input.ignored) return "the file is listed in .hushavyr/ignore";
   if (!input.code.trim()) return "select the function to escalate";
-  if (input.code.length > MAX_ESCALATION_CHARS) return "the selection exceeds " + MAX_ESCALATION_CHARS + " characters; select one function";
+  if (input.code.length > MAX_ESCALATION_CHARS) return "the selection exceeds " + MAX_ESCALATION_CHARS + " characters (" + input.code.length + " selected); pick fewer files or one function";
   if (scanSecrets(input.code).length) return "a possible secret is in the selection";
   const decision = classifyInput({prompt: input.question, selectedCode: [{path: input.path, content: input.code}], workspaceTrusted: true});
   const reasons = decision.reasons.filter(r => r !== "unverified-sensitivity");

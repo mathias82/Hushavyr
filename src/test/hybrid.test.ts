@@ -566,3 +566,22 @@ test("per-method focus lists functions with their real lines, largest first, and
     "    for (int i = 0; i < n; i++) {", "      log(i);", "    }", "  }", "}"].join("\n");
   assert.deepEqual(methodFocus([{path: "A.java", text, startLine: 10}]).map(m => [m.name, m.start, m.end]), [["loop", 16, 20], ["first", 11, 14]]);
 });
+
+test("escalation takes a folder, leaves out secrets and ignored files, and allows up to 30000 characters", async () => {
+  const { collectFolder } = await import("../escalation/folderSource");
+  const { escalationBlock } = await import("../escalation/escalation");
+  const dir = await mkdtemp(join(tmpdir(), "hush-folder-"));
+  try {
+    await mkdir(join(dir, "docs", "node_modules"), { recursive: true });
+    await writeFile(join(dir, "docs", "a.md"), "# Guide\nhello");
+    await writeFile(join(dir, "docs", "secret.md"), 'const password = "Zq8xK2mP9vL4nR7tY1wE";');
+    await writeFile(join(dir, "docs", "hidden.md"), "private");
+    await writeFile(join(dir, "docs", "node_modules", "x.md"), "dep");
+    const found = await collectFolder(join(dir, "docs"), dir, d => d === "docs/hidden.md");
+    assert.deepEqual(found.files.map(f => f.display), ["docs/a.md"]);
+    assert.deepEqual(found.skipped.map(s => s.display).sort(), ["docs/hidden.md", "docs/secret.md"]);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+  const base = { path: "docs", question: "", localOnly: false, ignored: false };
+  assert.equal(escalationBlock({ ...base, code: "a ".repeat(10000) }), undefined);
+  assert.match(escalationBlock({ ...base, code: "a".repeat(30001) }) ?? "", /exceeds 30000/);
+});

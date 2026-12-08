@@ -33,7 +33,14 @@ export function blockedMessage(question: string): string {
   return "Hushavyr needs your answer";
 }
 
+/** Writes an escape sequence to the terminal when it is a real one; the Herdr app reads it from the screen stream. */
+export const writeTerminal = (text: string): void => { if (process.stdout.isTTY) process.stdout.write(text); };
+
+/** Herdr app status line (OSC 7501, the Program Status Protocol): a state and the agent's name, nothing else. */
+export const osc7501 = (state: HerdrState | "clear"): string => "\x1b]7501;state=" + state + (state === "clear" ? "" : ":app=" + HERDR_AGENT) + "\x1b\\";
+
 export class HerdrReporter {
+  private readonly app: boolean;
   private readonly bin: string;
   private readonly pane: string;
   private readonly on: boolean;
@@ -43,17 +50,24 @@ export class HerdrReporter {
   private pending?: string[];
   private released = false;
 
-  constructor(env: NodeJS.ProcessEnv = process.env, private readonly run: HerdrRun = runHerdr, private readonly now: () => number = Date.now, private readonly timeoutMs = 1500) {
+  constructor(env: NodeJS.ProcessEnv = process.env, private readonly run: HerdrRun = runHerdr, private readonly now: () => number = Date.now, private readonly timeoutMs = 1500, private readonly write: (text: string) => void = writeTerminal) {
     this.bin = env.HERDR_BIN_PATH ?? "";
     this.pane = env.HERDR_PANE_ID ?? "";
     // HUSHAVYR_HERDR=off lets a user opt out even inside a Herdr pane.
-    this.on = env.HERDR_ENV === "1" && !!this.bin && !!this.pane && !/^(0|off|false|no)$/i.test(env.HUSHAVYR_HERDR ?? "");
+    const optOut = /^(0|off|false|no)$/i.test(env.HUSHAVYR_HERDR ?? "");
+    this.on = env.HERDR_ENV === "1" && !!this.bin && !!this.pane && !optOut;
+    // The Herdr app (herdr-core) sets HC_TERMINAL_ID and reads status from OSC 7501 instead of the CLI.
+    this.app = !this.on && !!env.HC_TERMINAL_ID && !optOut;
   }
 
-  get enabled(): boolean { return this.on; }
+  get enabled(): boolean { return this.on || this.app; }
 
   /** Reports a state when it changed (or its message did); fire and forget. */
   state(state: HerdrState, message?: string): void {
+    if (this.app) {
+      if (!this.released && (state !== this.current || state === "blocked")) { this.current = state; this.write(osc7501(state)); }
+      return;
+    }
     if (!this.on || this.released) return;
     if (state === this.current && state !== "blocked") return;
     this.current = state;
@@ -63,6 +77,10 @@ export class HerdrReporter {
 
   /** Releases the pane once, when the user really quits. Waits at most the timeout. */
   async release(): Promise<void> {
+    if (this.app) {
+      if (!this.released) { this.released = true; this.write(osc7501("clear")); }
+      return;
+    }
     if (!this.on || this.released) return;
     this.released = true;
     this.pending = undefined;

@@ -44,10 +44,12 @@ export function createAutoPrompt(context: vscode.ExtensionContext) {
   };
 }
 
-export async function pickCopilotModel(token: vscode.CancellationToken, placeHolder = "Choose the Copilot model for this public prompt only"): Promise<PublicModel | undefined> {
+export async function pickCopilotModel(token: vscode.CancellationToken, placeHolder = "Choose the Copilot model for this public prompt only", preferred = ""): Promise<PublicModel | undefined> {
   const models = (await vscode.lm.selectChatModels({vendor: "copilot"})).filter(model => model.vendor === "copilot");
   if (token.isCancellationRequested || !models.length) return;
-  const picked = await vscode.window.showQuickPick(models.map(model => ({
+  const want = preferred.trim().toLowerCase();
+  const chosen = want ? models.find(model => [model.id, model.family, model.name].some(value => value?.toLowerCase() === want)) : undefined;
+  const picked = chosen ? {model: chosen} : await vscode.window.showQuickPick(models.map(model => ({
     label: model.name, description: model.id, model
   })), {placeHolder});
   if (!picked || token.isCancellationRequested) return;

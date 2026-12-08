@@ -268,6 +268,16 @@ export function registerChatParticipant(context: vscode.ExtensionContext, review
     }
     if (request.command === "escalate") {
       const config = vscode.workspace.getConfiguration("aiPrivacyRouter");
+      const modelArg = /^\s*model(?:\s+(\S+))?\s*$/i.exec(request.prompt);
+      if (modelArg) {
+        const id = modelArg[1];
+        if (!id) { stream.markdown(config.get<string>("escalationModel", "") ? "Escalation model: `" + config.get<string>("escalationModel", "") + "`." : "No escalation model is set, so you pick one each time. Set one with `@ai-privacy /escalate model <id>`, e.g. `claude-sonnet-5.5`; `/escalate model default` resets it."); return; }
+        const reset = /^default$/i.test(id);
+        if (!reset && !/^[\w.:-]{1,64}$/.test(id)) { stream.markdown("That is not a valid model id."); return; }
+        await config.update("escalationModel", reset ? undefined : id, vscode.ConfigurationTarget.Global);
+        stream.markdown(reset ? "`/escalate` will ask you to pick a Copilot model each time." : "`/escalate` will use `" + id + "` (you still preview and approve the payload). If it is not available you pick one.");
+        return;
+      }
       const toggle = /^\s*(on|enable|off|disable)\s*$/i.exec(request.prompt)?.[1].toLowerCase();
       if (toggle) {
         const on = toggle === "on" || toggle === "enable";
@@ -287,7 +297,7 @@ export function registerChatParticipant(context: vscode.ExtensionContext, review
       const ignored = folder ? (await loadIgnore(folder.uri.fsPath))(relativePath) : false;
       try {
         const result = await escalate({path: relativePath, code, question: request.prompt, localOnly, ignored}, {
-          pickModel: () => pickCopilotModel(token, "Choose the Copilot model for this pseudonymized fragment"),
+          pickModel: () => pickCopilotModel(token, "Choose the Copilot model for this pseudonymized fragment", config.get<string>("escalationModel", "")),
           confirm: (payload, label) => confirmPublicPayload(payload, label, token),
           audit: event => writeRetainedAuditEvent(context.globalStorageUri.fsPath + "/audit", event),
           cancelled: () => token.isCancellationRequested

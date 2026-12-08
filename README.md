@@ -95,14 +95,14 @@ All commands:
 | `/scan-changed [folder]` | Same scan, but shows findings only in files changed since the last commit (`git diff HEAD` and new files) |
 | `/gitleaks [history] [folder]` | Secrets with Gitleaks; `history` checks every past commit, so a deleted password is still found |
 | `/find <name or description>` | Find a class or method: by name, with typos allowed (`/find order servce`), or by description (`/find where the discount is computed`) |
-| `/review <file\|name\|folder>` | Local AI review of a file, class or method for bugs and security issues, together with the static rules; a folder runs `/scan` |
+| `/review <file\|name\|folder>` | Local AI review of a file, class or method for bugs and security issues, together with the static rules; a folder (`docs/` or `docs/*`) runs `/scan` |
 | `/review diff` · `/review-changes` | Reviews only your uncommitted changes: each changed line is widened to the method around it, so a small change in a big file takes seconds |
 | `/findings` | Show the last report again |
 | `/explain <N\|file\|name\|description>` | Explain finding N, a file, a class or method, or the code you describe |
 | `/fix <N>` | Fix finding N with local AI: shows a colored diff and writes the file only if you answer `y`. For a dependency CVE it upgrades the package in the manifest (`package.json`, `pom.xml`, `go.mod`, …) |
 | `/dismiss <N> [reason]` | Hide finding N as not a real issue; saved in `.hushavyr/dismissed.json` and hidden for the whole team, in VS Code too |
 | `/edit <file\|name> <request>` | Change a file, or only one method (`/edit OrderService.place add input checks`), behind the same diff and approval |
-| `/improve <file\|name> [focus]` | Let the local model improve a file, class or method (bugs, edge cases, leaks, clarity), behind the same diff and approval; `/improve src/app.ts error handling` adds a focus |
+| `/improve <file\|name\|folder> [focus]` | Let the local model improve a file, class or method (bugs, edge cases, leaks, clarity), behind the same diff and approval; a folder (`src/` or `src/*`) improves every source file below it, up to 30, one at a time, each with its own diff and approval; `/improve src/app.ts error handling` adds a focus |
 | `/undo` | Restore the file changed by the last `/fix` or `/edit` |
 | `/test` | Run the project's existing tests (npm, Maven, Gradle, pytest) after you confirm; no generated code |
 | `/prove <N\|file bug>` | Red/green proof in an offline Docker container: a regression test that fails, then a fix that makes it pass. You approve both, and the verified patch reaches your files only on `y` |
@@ -114,9 +114,9 @@ All commands:
 | `/branch [name]` | Switch to a branch; asks before creating it, uncommitted changes come along. Without a name it lists them |
 | `/pr [title]` | Commit on a **new branch**, push it and open a pull request with `gh`, after you confirm. The local model writes commit, title and description unless you give a title. In a new repository it first pushes an empty "Initial commit" as the base. Stops if a changed file looks like it has a secret |
 | `/escalate on\|off` | Allow or block sending code to GitHub Copilot. Off by default |
-| `/escalate model <id\|default>` | Choose the Copilot model for `/escalate` (e.g. `claude-sonnet-5.5`); without an id it shows the current one. Terminal only |
+| `/escalate model <id\|default>` | Choose the Copilot model for `/escalate` (e.g. `claude-sonnet-5.5`); without an id it shows the current one |
 | `/escalate suggest on\|off` | Offer `/escalate` when the local model may be wrong (on by default; asks first, default No) |
-| `/escalate <file>[:from-to] [question]` | Shows the exact pseudonymized text (names and strings replaced) and sends it through the [Copilot CLI](https://github.com/github/copilot-cli) only if you approve. Every send is logged in `~/.hushavyr/audit` |
+| `/escalate <file or folder>[:from-to] [question]` | A folder sends its text files (up to 30000 characters in total; ignored files, files with a possible secret and build folders are left out and listed). Shows the exact pseudonymized text (names and strings replaced) and sends it through the [Copilot CLI](https://github.com/github/copilot-cli) only if you approve. Every send is logged in `~/.hushavyr/audit` |
 | `/model [name]` | List installed models, or switch to another one |
 | `/setup` | Install and start Ollama, download the model and install the analyzers (asks first) |
 | `/update-db [auto on\|off]` | Download the latest public CVE databases (Trivy, OSV); `auto on` updates them daily before scans |
@@ -126,7 +126,7 @@ All commands:
 
 The terminal and [VS Code Chat](#vs-code-chat-commands) have the same commands, except `/clear` and `/exit` (terminal only) and `/auto` (Chat only).
 
-Tab completes commands, and Ctrl+C cancels a running request. `hushavyr /security` runs one command and exits; `hushavyr --model qwen2.5-coder:14b` starts with a specific model.
+Tab completes commands, files and, after `/escalate model `, Copilot model names, and Ctrl+C cancels a running request. `hushavyr /security` runs one command and exits; `hushavyr --model qwen2.5-coder:14b` starts with a specific model.
 
 **In VS Code terminals it works right after you install the extension**, with no Node.js needed (it uses the editor's own runtime). For other terminals (Terminal.app, iTerm, Windows Terminal), **Hushavyr: Setup** offers to install it (checked by default), or run **Hushavyr: Install 'hushavyr' Command in Terminal PATH** once from the Command Palette. It writes a small launcher to `~/.local/bin` (macOS, Linux) or your user `WindowsApps` folder (Windows), offers to add the folder to your shell profile if needed, and keeps pointing at the current extension version after updates. The terminal uses the same local Ollama as the extension; the model you pick with `/model` is saved in `~/.hushavyr/config.json`. Your code never leaves your machine.
 
@@ -221,7 +221,7 @@ Type `@ai-privacy` in VS Code Chat, then one of these commands. They are the sam
 | `/setup` | First-time setup: local model and optional analyzers |
 | `/update-db` | Downloads the latest public CVE databases (Trivy, OSV) |
 | `/auto` | Sends a typed question that contains no code to the right model |
-| `/escalate` | *Opt-in.* Sends only the selected function to a Copilot model, with names removed and after you approve it (see below). Type `/escalate on` or `/escalate off` to allow or block it |
+| `/escalate` | *Opt-in.* Sends only the selected function to a Copilot model, with names removed and after you approve it (see below). Type `/escalate on` or `/escalate off` to allow or block it, or `/escalate model claude-sonnet-5.5` to choose the Copilot model (`/escalate model default` goes back to picking each time) |
 
 In **Source Control**, the ✨ button (**Write Commit Message (Local AI)**) fills the commit message box from your changes with the local model. Nothing leaves your machine.
 

@@ -229,6 +229,20 @@ test("chat /escalate on asks first, turns the setting on, and a blocked escalati
   } finally { fake.window.showWarningMessage = warn; configuration.cloudEscalation = undefined; }
 });
 
+test("chat /escalate model saves, shows and resets the Copilot model, and rejects a bad id", async () => {
+  const before = configUpdates.length;
+  try {
+    assert.match((await chat({}, [], "model", false, "escalate")).output, /No escalation model is set/);
+    assert.match((await chat({}, [], "model claude-sonnet-5.5", false, "escalate")).output, /will use `claude-sonnet-5\.5`/);
+    assert.deepEqual(configUpdates[before], ["escalationModel", "claude-sonnet-5.5", 1]);
+    assert.match((await chat({}, [], "model", false, "escalate")).output, /Escalation model: `claude-sonnet-5\.5`/);
+    assert.match((await chat({}, [], "model bad;id", false, "escalate")).output, /not a valid model id/);
+    assert.equal(configUpdates.length, before + 1);
+    assert.match((await chat({}, [], "model default", false, "escalate")).output, /pick a Copilot model each time/);
+    assert.deepEqual(configUpdates[before + 1], ["escalationModel", undefined, 1]);
+  } finally { configuration.escalationModel = undefined; }
+});
+
 test("an unsure local review offers Ask Copilot; a confident one and a mandatory local-only workspace do not", async () => {
   // A different trailing comment per call, so the review cache never answers.
   const code = (n: number) => ({"file:///Pay.java": "class Pay {\n  long total(int q, int c) {\n    return q * c;\n  }\n}\n// " + n});

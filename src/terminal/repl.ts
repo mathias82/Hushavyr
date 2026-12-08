@@ -7,7 +7,7 @@ import {spawn} from "node:child_process";
 import {basename, isAbsolute, join, relative, resolve, sep} from "node:path";
 import {createInterface, Interface} from "node:readline";
 import {scanFolder} from "../cli";
-import {extractSymbols} from "../search/codeSearch";
+import {extractSymbols, listSourceFiles} from "../search/codeSearch";
 import {completePath} from "./pathComplete";
 import {auditDependenciesWithOsv} from "../scan/codeScanners";
 import {MAX_CONTEXT_BYTES, ReviewSource, sourcePrompt} from "../review/context";
@@ -24,7 +24,7 @@ import {localEndpoint, LocalOllama} from "../model/ollama";
 import {explainFindingPrompt} from "../vscode/reportFindings";
 import {staticReview} from "../scan/staticReview";
 import {addDismissal, dismissalText, fingerprint, loadDismissals, loadTeamRules, withTeamRules} from "../scan/teamMemory";
-import {chatPrompt, chooseModel, closestCommand, COMMANDS, cveDbHint, isWholeProject, completeCommand, diffLines, languageOf, mentionedFiles, mentionedFolders, movedLine, parseLine, replaceLines} from "./helpers";
+import {chatPrompt, chooseModel, closestCommand, COMMANDS, cveDbHint, isWholeProject, completeCommand, completeEscalationModel, diffLines, languageOf, mentionedFiles, mentionedFolders, movedLine, parseLine, replaceLines} from "./helpers";
 import {terminalSetup} from "./setup";
 import {downloadVulnDatabases, vulnDbsState} from "../deps/vulnDbDownload";
 import {runScanner} from "../scan/externalScanners";
@@ -39,6 +39,7 @@ import {FixSandbox} from "../fix/fixSandbox";
 import {bugReproduced, runFixProof} from "../fix/fixProof";
 import {fixSchema, parseFixProposal, parseTestProposal, testSchema} from "../fix/fixProposals";
 import {escalate} from "../escalation/escalation";
+import {collectFolder} from "../escalation/folderSource";
 import {answerDifficulty, Difficulty, escalationFragment, reviewDifficulty} from "../review/difficulty";
 import {writeRetainedAuditEvent} from "../escalation/audit";
 import {loadIgnore} from "../scan/teamMemory";
@@ -94,7 +95,7 @@ class Session {
 
   constructor(private config: Config, private client: LocalOllama, private model: string, private readonly endpoint: string, private readonly cwd: string) {
     this.rl = createInterface({input: process.stdin, output: process.stdout, terminal: this.interactive, historySize: 200,
-      completer: (line: string) => /^\/[a-z-]*$/i.test(line) ? [completeCommand(line), line] : completePath(line, this.cwd)});
+      completer: (line: string) => completeEscalationModel(line) ?? (/^\/[a-z-]*$/i.test(line) ? [completeCommand(line), line] : completePath(line, this.cwd))});
     this.rl.on("line", line => { this.queue.push(line); this.wake?.(); });
     this.rl.on("close", () => { this.ended = true; this.wake?.(); });
     this.rl.on("SIGINT", () => {
@@ -233,6 +234,8 @@ class Session {
   }
 
   private path(arg: string): {abs: string; display: string} {
+    // "src/*" and "src/**" mean the folder src, "*" this folder; every command that takes a folder gets it from here.
+    if (/(?:^|[\\/])\*{1,2}$/.test(arg) && !existsSync(isAbsolute(arg) ? arg : resolve(this.cwd, arg))) arg = arg.replace(/[\\/]?\*{1,2}$/, "") || ".";
     let abs = isAbsolute(arg) ? arg : resolve(this.cwd, arg);
     // "/security MyProject" typed from inside MyProject means this folder.
     if (!existsSync(abs) && arg.replace(/[\\/]+$/, "") === basename(this.cwd)) abs = this.cwd;
@@ -503,7 +506,7 @@ class Session {
 
   private async review(arg: string, signal: AbortSignal): Promise<void> {
     if (/^(?:diff|changes)$/i.test(arg.trim()) && !existsSync(this.path(arg.trim()).abs)) return await this.reviewChanges(signal);
-    const target = /^(?:all|\.|)$/i.test(arg) ? "." : arg;
+    const target = /^(?:all|\.|)$/i.test(arg) ? "." : arg.trim().length > 1 ? arg.trim().replace(/\/\*$/, "") : arg;
     if ((await stat(this.path(target).abs).catch(() => undefined))?.isDirectory()) {
       out(dim("/review checks one file with the local AI; for a whole folder this runs /scan. Then /review <file> or /explain N on any finding."));
       return await this.scan("scan", target);
@@ -748,6 +751,7 @@ class Session {
     if (improve && !arg.trim()) throw new Error("Name what to improve, for example: /improve src/app.ts, or /improve OrderService.calculateTotal error handling");
     if (!improve && arg.trim().split(/\s+/).length < 2) throw new Error("Say what to change, for example: /edit src/app.ts add input validation to createUser, or /edit OrderService.calculateTotal handle an empty order");
     await this.ensureModel(signal);
+    if (improve && await this.improveFolder(arg, signal)) return;
     const target = improve && /^\d+(?:\s|$)/.test(arg.trim()) ? await this.findingTarget(arg.trim()) : await this.resolveTarget(arg, signal, true);
     if (!target) return;
     const {file, hit} = target;
@@ -765,6 +769,29 @@ class Session {
     this.showDiff(file.text, updated, 1);
     if (await this.ask("Apply these changes?")) await this.apply(file.abs, file.display, file.text, updated);
     else out("Discarded. " + file.display + " is unchanged.");
+  }
+
+  /** /improve <folder|folder/*> [focus]: improves every source file below the folder, one at a time, each behind its own diff. Returns false when the argument is not a folder. */
+  private async improveFolder(arg: string, signal: AbortSignal): Promise<boolean> {
+    const [first = "", ...focusWords] = arg.trim().split(/\s+/);
+    const name = first.length > 1 ? first.replace(/\/\*{1,2}$/, "") : first;
+    const folder = this.path(name);
+    if (!(await stat(folder.abs).catch(() => undefined))?.isDirectory()) return false;
+    const MAX_FILES = 30;
+    const all = (await listSourceFiles(folder.abs)).map(f => relative(this.cwd, join(folder.abs, f)).split(sep).join("/")).filter(f => !/\s/.test(f));
+    if (!all.length) { out(yellow("No source files below " + folder.display + ".")); return true; }
+    const files = all.slice(0, MAX_FILES);
+    out(dim(files.length + " file(s) below " + folder.display + (all.length > files.length ? " (the first " + MAX_FILES + " of " + all.length + "; run it again on a subfolder for the rest)" : "") + ":"));
+    for (const f of files) out(dim("  " + f));
+    if (!await this.ask("Improve these files one by one with the local AI? Each change shows a diff and needs your approval; Ctrl+C stops.")) return true;
+    const focus = focusWords.join(" ");
+    for (const [i, f] of files.entries()) {
+      if (signal.aborted) break;
+      out(bold("[" + (i + 1) + "/" + files.length + "] " + f));
+      try { await this.edit(f + (focus ? " " + focus : ""), signal, true); }
+      catch (e) { out(yellow("Skipped " + f + ": " + (e instanceof Error ? e.message : String(e)))); }
+    }
+    return true;
   }
 
   /** /test: runs the project's existing test suite (npm, Maven, Gradle, …); never generated code or model-provided commands. */
@@ -1099,13 +1126,29 @@ class Session {
     }
     if (!this.config.cloudEscalation) { out("Nothing was sent: cloud escalation is off. " + dim("/escalate on allows approved, pseudonymized fragments to be sent to GitHub Copilot.")); return; }
     const m = /^(\S+?)(?::(\d+)(?:-(\d+))?)?(?:\s+([\s\S]*))?$/.exec(arg);
-    if (!m) throw new Error("Use /escalate <file>[:from-to] [question], e.g. /escalate src/app.ts:10-40 why does this leak?");
-    const source = await this.readSource(m[1]);
-    const lines = source.text.split(/\r?\n/);
-    const from = m[2] ? Math.max(1, Number(m[2])) : 1, to = m[3] ? Math.min(lines.length, Number(m[3])) : m[2] ? from : lines.length;
-    if (from > to) throw new Error(source.display + " has " + lines.length + " lines; pick a range inside it, e.g. " + source.display + ":1-" + Math.min(lines.length, 40) + ".");
-    const code = lines.slice(from - 1, to).join("\n");
-    const ignored = (await loadIgnore(this.cwd))(source.display.split(sep).join("/"));
+    if (!m) throw new Error("Use /escalate <file or folder>[:from-to] [question], e.g. /escalate src/app.ts:10-40 why does this leak?");
+    const target = m[1].length > 1 ? m[1].replace(/\/\*?$/, "") : m[1];
+    const folder = await stat(this.path(target).abs).then(i => i.isDirectory() ? this.path(target) : undefined, () => undefined);
+    let source: {display: string}, code: string, ignored: boolean;
+    if (folder) {
+      if (m[2]) throw new Error(folder.display + " is a folder; a line range works on one file.");
+      const isIgnored = await loadIgnore(this.cwd);
+      const found = await collectFolder(folder.abs, this.cwd, isIgnored);
+      if (!found.files.length) throw new Error("No text files to send in " + folder.display + (found.skipped.length ? " (" + found.skipped.length + " skipped: ignored, too large or a possible secret)" : "") + ".");
+      out(dim("Folder " + folder.display + ": " + found.files.length + " file(s) " + found.files.map(f => f.display).join(", ")));
+      for (const k of found.skipped) out(dim("Left out " + k.display + " (" + k.reason + ")"));
+      source = {display: folder.display};
+      code = found.files.map((f, i) => "@@@ file " + (i + 1) + " @@@\n" + f.text).join("\n\n");
+      ignored = false;
+    } else {
+      const file = await this.readSource(m[1]);
+      const lines = file.text.split(/\r?\n/);
+      const from = m[2] ? Math.max(1, Number(m[2])) : 1, to = m[3] ? Math.min(lines.length, Number(m[3])) : m[2] ? from : lines.length;
+      if (from > to) throw new Error(file.display + " has " + lines.length + " lines; pick a range inside it, e.g. " + file.display + ":1-" + Math.min(lines.length, 40) + ".");
+      source = file;
+      code = lines.slice(from - 1, to).join("\n");
+      ignored = (await loadIgnore(this.cwd))(file.display.split(sep).join("/"));
+    }
     const result = await escalate({path: source.display, code, question: m[4] ?? "", localOnly: false, ignored}, {
       pickModel: async () => ({id: "copilot-cli", label: "GitHub Copilot (Copilot CLI" + (this.config.escalationModel ? ", " + this.config.escalationModel : "") + ")", send: prompt => copilotSend(prompt, signal, this.config.escalationModel)}),
       confirm: async (payload, label) => {

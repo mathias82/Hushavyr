@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.32
+- **Herdr:** inside a [Herdr](https://github.com/herdrdev/herdr) pane the `hushavyr` terminal shows up under Agents as `idle`, `working` or `blocked` (when it needs your approval). It sends fixed status messages only, never code. `HUSHAVYR_HERDR=off` turns it off.
+- **`/escalate model <id|default>`:** choose the Copilot model for `/escalate` in the terminal and in VS Code Chat (new setting `aiPrivacyRouter.escalationModel`). Without it you pick a model each time. In the terminal, Tab after `/escalate model ` lists model names. You still preview and approve every send.
+- **`/improve <folder>`** (also `src/*`) improves every source file below the folder, up to 30, one at a time. It lists the files and asks once, then each file has its own diff and **Apply** question. Ctrl+C stops.
+- **`/review docs/*`** works like `/review docs/` (a folder runs `/scan`); before, the `*` made it search the project instead. The chat answer to "what can you do?" now also lists `/prove`, `/test`, `/commit`, `/push`, `/pr` and `/escalate`.
+- **`/escalate <folder>`:** sends the text files of a folder (for example `/escalate docs/ what is in here?`). The limit is now 30000 characters (was 4000) and, when it is exceeded, the message says how many characters were selected. Ignored files, files with a possible secret, binaries and build folders are left out and listed, and you still see the exact text before you approve.
+
 ## 1.0.29
 - **Ollama starts at login:** Setup (VS Code and terminal `/setup`) offers to start `ollama serve` at every login, with flash attention and an 8-bit KV cache: a LaunchAgent on macOS, a systemd user unit on Linux, a hidden Startup-folder script on Windows. It is not offered when the Ollama installer already does this (`Ollama.lnk`, `ollama.service`). It takes effect at the next login; delete the file to turn it off.
 - **VS Code Chat `/scan-changed` checks your uncommitted changes:** like the terminal, it scans only the files changed since the last commit (`git diff HEAD` and new files) and says so when there are none. Before, without an earlier complete `/scan` it reviewed every file with the local model, which took about 25 minutes on a 450-file project. Outside git it still checks the files changed since the last scan.
