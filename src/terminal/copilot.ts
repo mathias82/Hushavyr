@@ -5,8 +5,11 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {existsSync} from "node:fs";
 
-export function copilotArgs(prompt: string): string[] {
-  return ["-p", prompt, "-s", "--available-tools=", "--disable-builtin-mcps", "--no-custom-instructions", "--no-ask-user"];
+/** A Copilot model id such as claude-sonnet-5.5; never starts with "-" so it cannot be read as another flag. */
+export const validModelId = (id: string): boolean => /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/.test(id);
+
+export function copilotArgs(prompt: string, model?: string): string[] {
+  return ["-p", prompt, "-s", ...(model && validModelId(model) ? ["--model", model] : []), "--available-tools=", "--disable-builtin-mcps", "--no-custom-instructions", "--no-ask-user"];
 }
 
 const INSTALL = "The Copilot CLI is not installed. Install it with " + (process.platform === "win32" ? "winget install GitHub.Copilot" : process.platform === "darwin" ? "brew install copilot-cli" : "npm install -g @github/copilot") +
@@ -32,14 +35,14 @@ export function resolveCopilot(override: string | undefined, platform: NodeJS.Pl
   return undefined;
 }
 
-export async function copilotSend(prompt: string, signal?: AbortSignal): Promise<string> {
+export async function copilotSend(prompt: string, signal?: AbortSignal, model?: string): Promise<string> {
   const program = resolveCopilot(process.env.HUSHAVYR_COPILOT || undefined, process.platform, process.env.PATH ?? process.env.Path ?? "");
   if (!program) throw new Error(INSTALL);
   // An empty folder, so the CLI cannot read any project file even if a tool slipped through.
   const cwd = await mkdtemp(join(tmpdir(), "hushavyr-escalate-"));
   try {
     return await new Promise<string>((resolve, reject) => {
-      const child = spawn(program.file, [...program.args, ...copilotArgs(prompt)], {cwd, stdio: ["ignore", "pipe", "pipe"], signal});
+      const child = spawn(program.file, [...program.args, ...copilotArgs(prompt, model)], {cwd, stdio: ["ignore", "pipe", "pipe"], signal});
       let out = "", err = "";
       child.stdout.on("data", (d: Buffer) => { out += d.toString(); });
       child.stderr.on("data", (d: Buffer) => { err += d.toString(); });

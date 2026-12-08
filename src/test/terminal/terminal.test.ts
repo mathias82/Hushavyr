@@ -8,7 +8,7 @@ import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
 import {chooseModel, COMMANDS, completeCommand, cveDbHint, diffLines, mentionedFiles, movedLine, parseLine, replaceLines} from "../../terminal/helpers";
 import {onPath, profileFile, shimPath, shimScript, writeShim} from "../../terminal/shim";
-import {resolveCopilot} from "../../terminal/copilot";
+import {copilotArgs, resolveCopilot} from "../../terminal/copilot";
 
 const ROOT = join(__dirname, "..", "..", "..");
 const REPL = join(ROOT, "dist", "terminal", "repl.js");
@@ -272,6 +272,21 @@ test("hushavyr /escalate is off by default, shows the exact pseudonymized text a
   assert.match(output, /No project file/);
   assert.match(output, /Cloud escalation is off\./);
   assert.equal(await readFile(join(dir, "books.js"), "utf8"), BOOKS);
+});
+
+test("hushavyr /escalate model passes --model to the Copilot CLI and rejects ids that look like flags", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "hushavyr-repl-"));
+  await writeFile(join(dir, "books.js"), BOOKS);
+  const fake = join(dir, "fake-copilot.js"), sent = join(dir, "args.json");
+  await writeFile(fake, "require('fs').writeFileSync(" + JSON.stringify(sent) + ", JSON.stringify(process.argv.slice(2))); console.log('ok');\n");
+  const output = await session(dir, "http://127.0.0.1:9", ["/escalate model", "/escalate model --evil", "/escalate model claude-sonnet-5.5", "/escalate on",
+    "/escalate books.js:3-5 is this safe?", "y", "/escalate model default"], {HUSHAVYR_COPILOT: fake});
+  assert.match(output, /Copilot CLI default/);
+  assert.match(output, /"--evil" is not a model id/);
+  assert.match(output, /Exact text to send to GitHub Copilot \(Copilot CLI, claude-sonnet-5\.5\)/);
+  const args = JSON.parse(await readFile(sent, "utf8")) as string[];
+  assert.equal(args[args.indexOf("--model") + 1], "claude-sonnet-5.5");
+  assert.ok(!copilotArgs("p", "--evil").includes("--model"));
 });
 
 test("Copilot CLI runs without a shell: winget copilot.exe directly, the npm .cmd shim through its JavaScript entry, never a .cmd", () => {

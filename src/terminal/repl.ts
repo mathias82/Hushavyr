@@ -42,7 +42,7 @@ import {escalate} from "../escalation/escalation";
 import {answerDifficulty, Difficulty, escalationFragment, reviewDifficulty} from "../review/difficulty";
 import {writeRetainedAuditEvent} from "../escalation/audit";
 import {loadIgnore} from "../scan/teamMemory";
-import {copilotSend} from "./copilot";
+import {copilotSend, validModelId} from "./copilot";
 import {describeHit, findFilesByName, keepIndent, SearchHit} from "../search/codeSearch";
 import {CodeFinder, EMBED_MODEL, looksLikeCodeQuestion, identifierMentions, isProjectQuestion, projectOverview} from "../search/projectContext";
 
@@ -58,7 +58,7 @@ interface Stored {path: string; display: string; line: number; message: string; 
   possible?: boolean;
   /** Its code was changed (fixed or edited) after the scan; the line no longer points at it. */
   stale?: boolean}
-interface Config {model?: string; endpoint?: string; cloudEscalation?: boolean; proofImages?: Record<string, string>; autoUpdateVulnDb?: boolean; suggestEscalation?: boolean; reviewJudge?: "auto" | "off";
+interface Config {model?: string; endpoint?: string; cloudEscalation?: boolean; proofImages?: Record<string, string>; autoUpdateVulnDb?: boolean; suggestEscalation?: boolean; escalationModel?: string; reviewJudge?: "auto" | "off";
   /** Search by meaning with a small local embedding model: undefined until the user is asked once. */
   searchByMeaning?: boolean}
 const configDir = (): string => process.env.HUSHAVYR_CONFIG_DIR ?? join(homedir(), ".hushavyr");
@@ -1071,6 +1071,17 @@ class Session {
       out(this.config.suggestEscalation ? "Hushavyr will offer /escalate when the local model looks unsure (it always asks first)." : "No more /escalate suggestions.");
       return;
     }
+    const modelArg = /^model(?:\s+(\S+))?$/i.exec(arg);
+    if (modelArg) {
+      const id = modelArg[1];
+      if (!id) { out(this.config.escalationModel ? "Escalation model: " + this.config.escalationModel : "Escalation model: the Copilot CLI default. " + dim("Set one with /escalate model <id>, e.g. claude-sonnet-5.5; /escalate model default resets it.")); return; }
+      if (/^default$/i.test(id)) this.config.escalationModel = undefined;
+      else if (!validModelId(id)) throw new Error("\"" + id + "\" is not a model id. Use something like claude-sonnet-5.5 (run /model in the Copilot CLI to list them).");
+      else this.config.escalationModel = id;
+      await saveConfig(this.config);
+      out(this.config.escalationModel ? green("/escalate will ask " + this.config.escalationModel + " through the Copilot CLI.") : "/escalate uses the Copilot CLI default model.");
+      return;
+    }
     if (/^(?:on|off)$/i.test(arg)) {
       this.config.cloudEscalation = /^on$/i.test(arg);
       await saveConfig(this.config);
@@ -1088,7 +1099,7 @@ class Session {
     const code = lines.slice(from - 1, to).join("\n");
     const ignored = (await loadIgnore(this.cwd))(source.display.split(sep).join("/"));
     const result = await escalate({path: source.display, code, question: m[4] ?? "", localOnly: false, ignored}, {
-      pickModel: async () => ({id: "copilot-cli", label: "GitHub Copilot (Copilot CLI)", send: prompt => copilotSend(prompt, signal)}),
+      pickModel: async () => ({id: "copilot-cli", label: "GitHub Copilot (Copilot CLI" + (this.config.escalationModel ? ", " + this.config.escalationModel : "") + ")", send: prompt => copilotSend(prompt, signal, this.config.escalationModel)}),
       confirm: async (payload, label) => {
         out(bold("Exact text to send to " + label + " (names and strings are replaced; they are restored only on this machine):"));
         out(dim("─".repeat(60)) + "\n" + payload + "\n" + dim("─".repeat(60)));
