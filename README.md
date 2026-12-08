@@ -114,6 +114,7 @@ All commands:
 | `/branch [name]` | Switch to a branch; asks before creating it, uncommitted changes come along. Without a name it lists them |
 | `/pr [title]` | Commit on a **new branch**, push it and open a pull request with `gh`, after you confirm. The local model writes commit, title and description unless you give a title. In a new repository it first pushes an empty "Initial commit" as the base. Stops if a changed file looks like it has a secret |
 | `/escalate on\|off` | Allow or block sending code to GitHub Copilot. Off by default |
+| `/escalate model <id\|default>` | Choose the Copilot model for `/escalate` (e.g. `claude-sonnet-5.5`); without an id it shows the current one. Terminal only |
 | `/escalate suggest on\|off` | Offer `/escalate` when the local model may be wrong (on by default; asks first, default No) |
 | `/escalate <file>[:from-to] [question]` | Shows the exact pseudonymized text (names and strings replaced) and sends it through the [Copilot CLI](https://github.com/github/copilot-cli) only if you approve. Every send is logged in `~/.hushavyr/audit` |
 | `/model [name]` | List installed models, or switch to another one |
@@ -128,6 +129,23 @@ The terminal and [VS Code Chat](#vs-code-chat-commands) have the same commands, 
 Tab completes commands, and Ctrl+C cancels a running request. `hushavyr /security` runs one command and exits; `hushavyr --model qwen2.5-coder:14b` starts with a specific model.
 
 **In VS Code terminals it works right after you install the extension**, with no Node.js needed (it uses the editor's own runtime). For other terminals (Terminal.app, iTerm, Windows Terminal), **Hushavyr: Setup** offers to install it (checked by default), or run **Hushavyr: Install 'hushavyr' Command in Terminal PATH** once from the Command Palette. It writes a small launcher to `~/.local/bin` (macOS, Linux) or your user `WindowsApps` folder (Windows), offers to add the folder to your shell profile if needed, and keeps pointing at the current extension version after updates. The terminal uses the same local Ollama as the extension; the model you pick with `/model` is saved in `~/.hushavyr/config.json`. Your code never leaves your machine.
+
+### Herdr integration (terminal)
+
+Inside a [Herdr](https://herdr.dev) pane, `hushavyr` reports to Herdr natively, so it appears in the sidebar and in `herdr agent list`, and Herdr can notify you or wait on it (`herdr agent wait`).
+
+| Hushavyr is | Herdr state |
+|---|---|
+| waiting for your next command | `idle` |
+| running a command (review, scan, fix, chat…) | `working` |
+| asking you to approve something: a code change, a git action, running tests, or sending a pseudonymized fragment to Copilot with `/escalate` | `blocked`, with a fixed message such as "Hushavyr needs your approval to change your code" |
+| closed (`exit`, Ctrl+D) | released: the agent disappears from the pane |
+
+Setup: install Herdr and run `hushavyr` in one of its panes. There is nothing to configure; Hushavyr detects Herdr from `HERDR_ENV=1`, `HERDR_PANE_ID` and `HERDR_BIN_PATH` and does nothing outside it. Set `HUSHAVYR_HERDR=off` to turn it off inside Herdr.
+
+- **Private:** status reports carry only the state and a fixed message. Never source code, file names, prompts or answers. Herdr cannot approve anything for you: every approval is still answered in Hushavyr.
+- **Never in the way:** reports run in the background with a 1.5 s limit, failures are ignored, and only the newest pending state is sent. Works with the Herdr CLI on macOS, Linux and Windows.
+- **No session restore:** Hushavyr keeps no persistent sessions (the conversation and findings live only in memory), so it does not report a resume command; after a Herdr restart you start `hushavyr` again.
 
 ## What it uses
 

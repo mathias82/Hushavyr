@@ -3,12 +3,13 @@ import {strict as assert} from "node:assert";
 import {execFile, spawn} from "node:child_process";
 import {createServer, Server} from "node:http";
 import {AddressInfo} from "node:net";
-import {mkdir, mkdtemp, readFile, writeFile} from "node:fs/promises";
+import {chmod, mkdir, mkdtemp, readFile, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
 import {chooseModel, COMMANDS, completeCommand, cveDbHint, diffLines, mentionedFiles, movedLine, parseLine, replaceLines} from "../../terminal/helpers";
 import {onPath, profileFile, shimPath, shimScript, writeShim} from "../../terminal/shim";
 import {copilotArgs, resolveCopilot} from "../../terminal/copilot";
+import {blockedMessage, HerdrReporter, HerdrRun} from "../../terminal/herdr";
 
 const ROOT = join(__dirname, "..", "..", "..");
 const REPL = join(ROOT, "dist", "terminal", "repl.js");
@@ -542,4 +543,119 @@ test("hushavyr: a folder that does not exist is reported, a folder named in /imp
     assert.match(output, /Including notes\/arch\.md/);
     assert.ok(prompts.some(p => p.includes("ARCH-MARKER")), "chat prompt carries the folder's files");
   } finally { server.close(); }
+});
+
+/** Like session(), but types each line after a pause, the way a person does, so every state change is reported. */
+function slowSession(cwd: string, input: string[], env: Record<string, string>): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [REPL], {cwd, env: {...process.env, NO_COLOR: "1", HUSHAVYR_OLLAMA_ENDPOINT: "http://127.0.0.1:9", HUSHAVYR_MODEL: "fake-coder:1b", HUSHAVYR_CONFIG_DIR: join(cwd, ".config"), ...env}});
+    let output = "";
+    child.stdout.on("data", chunk => { output += chunk; });
+    child.stderr.on("data", chunk => { output += chunk; });
+    child.on("error", reject);
+    child.on("exit", () => resolve(output));
+    void (async () => {
+      for (const line of input) { await new Promise(r => setTimeout(r, 700)); child.stdin.write(line + "\n"); }
+      await new Promise(r => setTimeout(r, 700));
+      child.stdin.end();
+    })();
+  });
+}
+
+const HERDR_ENV = {HERDR_ENV: "1", HERDR_PANE_ID: "p1", HERDR_BIN_PATH: "/opt/herdr"};
+const tick = () => new Promise<void>(resolve => setImmediate(resolve));
+
+test("Herdr reporting does nothing outside Herdr, when incomplete, or when opted out", async () => {
+  for (const env of [{}, {HERDR_ENV: "1"}, {HERDR_ENV: "1", HERDR_PANE_ID: "p1"}, {...HERDR_ENV, HERDR_ENV: "0"}, {...HERDR_ENV, HUSHAVYR_HERDR: "off"}]) {
+    const calls: string[][] = [];
+    const reporter = new HerdrReporter(env, async (_bin, args) => { calls.push(args); });
+    reporter.state("working");
+    reporter.state("blocked", "x");
+    await reporter.release();
+    assert.equal(reporter.enabled, false);
+    assert.deepEqual(calls, []);
+  }
+});
+
+test("Herdr reports use the documented CLI, increasing seq, a fixed source, and release once", async () => {
+  const calls: {bin: string; args: string[]}[] = [];
+  const run: HerdrRun = async (bin, args) => { calls.push({bin, args}); };
+  const reporter = new HerdrReporter(HERDR_ENV, run, () => 1000);
+  reporter.state("idle");
+  await tick();
+  reporter.state("idle");
+  reporter.state("working");
+  await tick();
+  reporter.state("blocked", "Hushavyr needs your answer");
+  await tick();
+  await reporter.release();
+  await reporter.release();
+  reporter.state("idle");
+  await tick();
+  assert.ok(calls.every(c => c.bin === "/opt/herdr" && c.args[0] === "pane"));
+  assert.deepEqual(calls.map(c => c.args[1] + ":" + (c.args.includes("--state") ? c.args[c.args.indexOf("--state") + 1] : "")), ["report-agent:idle", "report-agent:working", "report-agent:blocked", "release-agent:"]);
+  assert.deepEqual(calls[0].args.slice(0, 9), ["pane", "report-agent", "p1", "--source", "hushavyr", "--agent", "hushavyr", "--state", "idle"]);
+  assert.equal(calls[2].args[calls[2].args.indexOf("--message") + 1], "Hushavyr needs your answer");
+  assert.ok(!calls[1].args.includes("--message"), "only blocked carries a message");
+  const seqs = calls.map(c => Number(c.args[c.args.indexOf("--seq") + 1]));
+  assert.ok(seqs.every((n, i) => i === 0 || n > seqs[i - 1]), "seq grows even when the clock does not");
+  assert.deepEqual(calls[3].args.slice(0, 7), ["pane", "release-agent", "p1", "--source", "hushavyr", "--agent", "hushavyr"]);
+});
+
+test("Herdr reports never wait for Herdr: a slow or failing CLI is skipped and only the newest queued state is sent", async () => {
+  const sent: string[] = [];
+  let unblock!: () => void;
+  const gate = new Promise<void>(resolve => { unblock = resolve; });
+  let first = true;
+  const run: HerdrRun = async (_bin, args) => {
+    sent.push(args[1] + ":" + (args[args.indexOf("--state") + 1] ?? ""));
+    if (first) { first = false; await gate; }
+  };
+  const reporter = new HerdrReporter(HERDR_ENV, run);
+  reporter.state("working");
+  reporter.state("blocked", "a");
+  reporter.state("working");
+  reporter.state("idle");
+  assert.deepEqual(sent, ["report-agent:working"], "the caller was not blocked");
+  unblock();
+  await tick(); await tick();
+  assert.deepEqual(sent, ["report-agent:working", "report-agent:idle"]);
+  const broken = new HerdrReporter(HERDR_ENV, async () => { throw new Error("herdr gone"); });
+  assert.doesNotThrow(() => broken.state("working"));
+});
+
+test("Herdr blocked messages say what is needed without file names, code or prompts", () => {
+  assert.match(blockedMessage("Send exactly this text? [y/N]"), /GitHub Copilot/);
+  assert.match(blockedMessage("Ask GitHub Copilot about src/secret.ts:3-9? You see the exact pseudonymized text first."), /GitHub Copilot/);
+  assert.match(blockedMessage("Apply this fix?"), /change your code/);
+  assert.match(blockedMessage("Apply the verified patch (fix and regression test) to your files?"), /change your code/);
+  assert.match(blockedMessage("Push develop to origin?"), /git action/);
+  assert.equal(blockedMessage("Did you mean /fix?"), "Hushavyr needs your answer");
+  assert.doesNotMatch(blockedMessage("Ask GitHub Copilot about src/secret.ts:3-9?"), /secret|src/);
+});
+
+test("hushavyr inside a Herdr pane reports idle, working, blocked for each cloud approval, and releases on exit; outside Herdr nothing runs", { skip: process.platform === "win32" }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "hushavyr-herdr-"));
+  await writeFile(join(dir, "books.js"), BOOKS);
+  const log = join(dir, "herdr.log"), fakeHerdr = join(dir, "herdr"), fakeCopilot = join(dir, "fake-copilot.js");
+  await writeFile(fakeHerdr, "#!" + process.execPath + "\nrequire('fs').appendFileSync(" + JSON.stringify(log) + ", JSON.stringify(process.argv.slice(2)) + '\\n');\n");
+  await chmod(fakeHerdr, 0o755);
+  await writeFile(fakeCopilot, "console.log('Use a parameterized query.');\n");
+  const herdr = {HERDR_ENV: "1", HERDR_PANE_ID: "pane-7", HERDR_BIN_PATH: fakeHerdr, HUSHAVYR_COPILOT: fakeCopilot};
+  const output = await slowSession(dir, ["/escalate on", "/escalate books.js:3-5 is this safe?", "n", "/escalate books.js:3-5 is this safe?", "y", "exit"], herdr);
+  assert.match(output, /Cloud answer/, "escalation still works and still asks first");
+  const calls = (await readFile(log, "utf8")).trim().split("\n").map(l => JSON.parse(l) as string[]);
+  const flag = (c: string[], name: string) => c[c.indexOf(name) + 1];
+  const states = calls.filter(c => c[1] === "report-agent").map(c => flag(c, "--state"));
+  assert.ok(states.includes("idle") && states.includes("working") && states.includes("blocked"), states.join(","));
+  const blocked = calls.filter(c => flag(c, "--state") === "blocked");
+  assert.ok(blocked.length >= 2 && blocked.every(c => /GitHub Copilot/.test(flag(c, "--message"))), "each cloud approval reports blocked");
+  assert.ok(calls.every(c => c[2] === "pane-7" && flag(c, "--source") === "hushavyr"));
+  assert.equal(calls.at(-1)?.[1], "release-agent", "released on exit");
+  assert.equal(calls.filter(c => c[1] === "release-agent").length, 1);
+  const everything = calls.flat().join(" ");
+  assert.ok(!/SELECT|parameterized|express|books\.js/.test(everything), "no code or file names in status reports");
+  const plain = await session(dir, "http://127.0.0.1:9", ["/escalate off", "exit"], {HUSHAVYR_COPILOT: fakeCopilot});
+  assert.match(plain, /Cloud escalation is off/);
+  assert.equal((await readFile(log, "utf8")).trim().split("\n").length, calls.length, "nothing reported outside Herdr");
 });
