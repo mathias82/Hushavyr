@@ -16,6 +16,8 @@ Hushavyr is a **free, open-source VS Code extension for local AI code review and
 
 Follow the [first-run exercises](https://github.com/mathias82/Hushavyr/blob/main/docs/first-local-review.md) to try both paths on disposable sample code.
 
+If Hushavyr helped you catch something, consider [starring the project on GitHub](https://github.com/mathias82/Hushavyr). If it missed something, [share a minimal example](https://github.com/mathias82/Hushavyr/issues) with any private code and credentials removed.
+
 ### What it changes on your machine
 
 - **No telemetry.** The AI runs on local Ollama (`127.0.0.1` only). The network is used only for downloads you approve, `/pr` (git push) and `/escalate` (off by default; shows the exact pseudonymized text and sends it to GitHub Copilot only if you approve).
